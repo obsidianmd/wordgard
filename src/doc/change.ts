@@ -868,11 +868,11 @@ function createChangeSet(doc: Plot.Doc, spec: ChangeSet.Spec, mayCorrect = true)
   return !accum ? ChangeSet.empty(doc.length) : doCorrect && mayCorrect ? (accum as ChangeSet).correct(doc) : accum
 }
 
+// Produce a version of setA that applies to the document after setB
+// has been applied. Assumes both start at the same document (`doc`).
 function transform(setA: ChangeSet, setB: ChangeSet, doc: Plot.Doc, before: boolean, fit: boolean) {
   if (setA.length != doc.length || setB.length != doc.length)
     throw new ValidationError("Transforming a change that doesn't match the start document")
-  // Produce a copy of setA that applies to the document after setB
-  // has been applied. Assumes both start at the same document (`doc`).
   let sections: number[] = [], data: SectionData[] = []
   let fitter = fit ? new ChangeFitter(doc, false) : null
   let a = new SectionIter(setA.sections, setA.data), b = new SectionIter(setB.sections, setB.data), pos = 0
@@ -1008,18 +1008,25 @@ const counter = {
   }
 }
 
-class ChangeFitter implements Pos.Walker {
-  stack: FitLevel
-  inputPos: Pos
-  delInputPos: Pos
+// Helper class to check and correct a change that may not produce a
+// valid document.
+class ChangeFitter implements Pos.Walker, SliceWalker {
+  // The current new-document position
   pos = 0
+  // The parent plots at this position
+  stack: FitLevel
+  // Patches emitted to make the change valid
   patches: {from: number, to: number, insert: Token[]}[] = []
+
   stackDelta = 0
   inputDelta = 0
-  inserting = false
+
+  // The context at the start of the current preserved range
   activeContext: Pos | null = null
   activeContextPos = -1
+
   nextSync = -1
+
   schema: Schema
 
   constructor(doc: Plot.Doc, readonly local: boolean) {
@@ -1028,6 +1035,12 @@ class ChangeFitter implements Pos.Walker {
     this.inputPos = this.delInputPos = doc.resolve(0)
   }
 
+  // Positions into the start document. Moved forward in the process
+  // of the scan.
+  inputPos: Pos
+  delInputPos: Pos
+
+  // Get a resolved position at the given old-document pos
   getPos(at: number) {
     let {inputPos, delInputPos} = this
     if (inputPos.pos == at) return inputPos
@@ -1035,6 +1048,7 @@ class ChangeFitter implements Pos.Walker {
     return inputPos.advance(at - inputPos.pos)
   }
 
+  // Move past an unchanged range
   preserved(from: number, to: number) {
     let {nextSync} = this
     if (nextSync >= from && nextSync <= to) {
@@ -1060,6 +1074,7 @@ class ChangeFitter implements Pos.Walker {
   lastCoverTo = -1
   doubleDeleteDelta = 0
 
+  // Move past a replaced range.
   replaced(tokens: readonly Token[], from: number, to: number, covering = false) {
     this.doubleDeleteDelta = 0
     if (covering) {
@@ -1077,9 +1092,7 @@ class ChangeFitter implements Pos.Walker {
       this.delInputPos = counter.countDelta(this.getPos(from), to - from)
       this.inputDelta -= counter.count
     }
-    this.inserting = true
     Slice.run(tokens, this, this.pos)
-    this.inserting = false
 
     if (this.local)
       this.nextSync = Math.max(this.nextSync, localSyncPosAfter(this.inputPos = this.getPos(to)))
@@ -1167,9 +1180,47 @@ class ChangeFitter implements Pos.Walker {
     }
   }
 
-  open(tag: Plot.Tag) { this.enter(tag) }
-  close() { this.leavePlot() }
+  // Enter a plot
+
+  enter(tag: Plot.Tag, inserting: boolean) {
+    if (inserting) this.inputDelta++
+    if (this.doubleDeleteDelta > 0) {
+      this.doubleDeleteDelta--
+      this.patch(1)
+    } else if (this.fit(tag)) {
+      this.stack.flags &= ~FitFlag.NeedsChild
+      this.stack = new FitLevel(tag, this.stack)
+      if (inserting) this.stackDelta++
+    } else {
+      this.patch(1)
+    }
+    this.pos++
+  }
+
+  leave(inserting: boolean) {
+    if (inserting) this.inputDelta--
+    if (this.doubleDeleteDelta < 0) {
+      this.doubleDeleteDelta++
+      this.patch(1)
+    } else if (this.stack.next) {
+      if (this.stack.flags & FitFlag.NeedsChild) this.patch(0, this.schema.createDefault(this.stack.tag.type))
+      this.stack = this.stack.next
+      if (inserting) this.stackDelta++
+    } else {
+      this.patch(1)
+    }
+    this.pos++
+  }
+
+  // These next three methods form the SliceWalker interface, called
+  // by Slice.run from replaced.
+
+  open(tag: Plot.Tag) { this.enter(tag, true) }
+  close() { this.leave(true) }
   node(node: Node) { this.skip(node) }
+
+  // These three are called by Pos.advance while moving through an
+  // unchanged range (Pos.Walker interface)
 
   skip(node: Node) {
     if (this.fit(node.tag))
@@ -1179,37 +1230,13 @@ class ChangeFitter implements Pos.Walker {
     this.pos += node.length
   }
 
-  enterPlot(node: Plot) { this.enter(node.tag) }
+  enterPlot(node: Plot) { this.enter(node.tag, false) }
 
-  enter(tag: Plot.Tag) {
-    if (this.inserting) this.inputDelta++
-    if (this.doubleDeleteDelta > 0) {
-      this.doubleDeleteDelta--
-      this.patch(1)
-    } else if (this.fit(tag)) {
-      this.stack.flags &= ~FitFlag.NeedsChild
-      this.stack = new FitLevel(tag, this.stack)
-      if (this.inserting) this.stackDelta++
-    } else {
-      this.patch(1)
-    }
-    this.pos++
-  }
+  leavePlot() { this.leave(false) }
 
-  leavePlot() {
-    if (this.inserting) this.inputDelta--
-    if (this.doubleDeleteDelta < 0) {
-      this.doubleDeleteDelta++
-      this.patch(1)
-    } else if (this.stack.next) {
-      if (this.stack.flags & FitFlag.NeedsChild) this.patch(0, this.schema.createDefault(this.stack.tag.type))
-      this.stack = this.stack.next
-      if (this.inserting) this.stackDelta++
-    } else {
-      this.patch(1)
-    }
-    this.pos++
-  }
+  // Finish the patch. Returns null if nothing has to be changed, or a
+  // change set that starts from the document after the input change
+  // set, containing the patch.
 
   finish(): ChangeSet | null {
     while (this.stack.next || (this.stack.flags && FitFlag.NeedsChild)) {
