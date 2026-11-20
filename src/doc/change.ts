@@ -373,6 +373,7 @@ export class ChangeSet {
   /// come before `other`. Setting this correctly is necessary to make
   /// the result of independently applied transformed changes converge.
   transform(doc: Plot.Doc, other: ChangeSet, before: boolean = false): ChangeSet {
+    // FIXME avoid computing a fixup for obviously-safe transforms?
     let {set, fix} = transform(this, other, doc, before, true)
     return fix ? set.compose(fix) : set
   }
@@ -382,6 +383,13 @@ export class ChangeSet {
   compose(other: ChangeSet): ChangeSet {
     let {sections, data} = compose(this.sections, other.sections, this.data, other.data)
     return new ChangeSet(sections, data!)
+  }
+
+  /// Merge this change set with another one starting from the same
+  /// document (`doc`) by transforming the other over this one and
+  /// composing them.
+  merge(doc: Plot.Doc, other: ChangeSet) {
+    return this.compose(other.transform(doc, this))
   }
 
   /// Compute the inverse of this change set. `doc` is the document
@@ -611,7 +619,8 @@ export class ChangeSet {
   /// Create a change set. All positions in the given change
   /// description refer to positions in the starting document.
   static create(doc: Plot.Doc, spec: ChangeSet.Spec): ChangeSet {
-    return createChangeSet(doc, spec)
+    if (spec instanceof ChangeSet) return spec
+    return createChangeSet(doc, Array.isArray(spec) ? spec : [spec])
   }
 
   /// Returns an empty change set for a document of the given length.
@@ -658,7 +667,9 @@ export namespace ChangeSet {
   /// Representation of a single document change, as used in {@link
   /// ChangeSet.Spec}. Changes can either affect marks (when `add` or
   /// `remove` is present), or replace a part of the document
-  /// (otherwise).
+  /// (otherwise). When neither a mark nor `insert` or `fit` is
+  /// present, the given range is deleted as if `insert: []` was
+  /// given.
   export type Change = {
     /// The start position of the change.
     from: number
@@ -666,24 +677,27 @@ export namespace ChangeSet {
     /// replacement changes, and `from + 1` for changes that add or
     /// remove marks.
     to?: number
-    /// Replace the given range with this slice. If `fit` is `true`
-    /// and a {@link Slice} is given here, its context will be used to
-    /// do the fitting.
-    insert?: Slice | readonly Token[]
-    /// For deletions or insertions where it isn't obvious that the
-    /// replacement will produce a valid document, set this to `true`.
-    fit?: boolean
-    /// Add the given mark to this change's range. Cannot be combined
-    /// with `insert`.
+    /// Replace the given range with precisely the given tokens.
+    /// Replacements provided with `insert` are assumed to be valid,
+    /// and aren't checked by the code that creates the change set. If
+    /// you need a checked replacement, use `fit` instead.
+    insert?: readonly Token[]
+    /// Fit the given slice or tokens in the given range. Cannot be
+    /// combined with `insert`. Unlike `insert`, this will make sure
+    /// not to affect the content after the replaced range—the fitting
+    /// make sure the document depth after the change stays the same.
+    /// When given a {@link Slice}, the slice's context is used to
+    /// help fitting.
+    fit?: Slice | readonly Token[]
+    /// Add the given mark to the given range.
     add?: Mark
     /// Remove the given mark from this range.
     remove?: Mark
   }
 
   /// This type is used to describe a {@link ChangeSet.create change
-  /// set}. A spec can be a single change, an existing change set, a
-  /// set of changes wrapped in a correction scope, or an array of the
-  /// same.
+  /// set}. A spec can be a single change, an existing change set, or
+  /// an array of changes.
   ///
   /// The {@link ChangeSet.Change.from `from`} and {@link
   /// ChangeSet.Change.to `to`} positions in the changes in a set spec
@@ -693,21 +707,16 @@ export namespace ChangeSet {
   /// each other, create multiple change sets and {@link
   /// ChangeSet.compose compose} them.
   ///
-  /// By default, the provider of changes vouches for their
-  /// correctness. It is possible to create change sets that will
-  /// error when you try to apply them, because applying them does not
-  /// create a well formed document.
+  /// When providing an array of changes, the changes should be
+  /// ordered by start position, in such a way that replacements do
+  /// not overlap (though mark changes may overlap).
   ///
-  /// When making changes where you cannot guarantee that they fit,
-  /// you should either use {@link ChangeSet.Change.fit}, which will
-  /// try to change the range of a change to make it fit, or the
-  /// `{correct}` form, which will combine the changes it is given,
-  /// and then process them as a whole to make sure they produce a
-  /// valid document. The `local` flag indicates that the effect of
-  /// changes should be kept as narrow as possible—for example, that
-  /// nodes opened but not closed by them should not extend to cover
-  /// content after the change.
-  export type Spec = ChangeSet.Change | {correct: ChangeSet.Spec, local?: boolean} | ChangeSet | readonly ChangeSet.Spec[]
+  /// If the spec contains any fitted changes, {@link
+  /// ChangeSet.create} will {@link ChangeSet.correct correct} the
+  /// resulting change set to make sure it produces a valid document.
+  /// When only providing precise changes, the caller is responsible
+  /// for making sure they add up to a coherent change.
+  export type Spec = ChangeSet.Change | readonly ChangeSet.Change[] | ChangeSet
 
   /// The sections in a change set are represented as an array, with
   /// each pair of two numbers describing a changed section. The first
@@ -729,93 +738,28 @@ type ModificationJSON = {set: string, value: any} |
   {remove: string} |
   {modify: string, plus?: readonly any[], minus?: readonly any[]}
 
-class ChangeSetBuilder {
-  constructor(readonly docLen: number) {}
-
-  sections: number[] = []
-  data: SectionData[] = []
-  pos = 0
-
-  addSection(from: number, to: number, ins: number, value: SectionData) {
-    if (from >= this.pos) {
-      addSection(this.sections, this.data, from - this.pos, -1, null)
-      addSection(this.sections, this.data, to - from, ins, value)
-      this.pos = to
-      return true
-    }
-    if (this.sections.length && this.sections[0] > to && this.sections[1] == -1) {
-      // Fits into initial kept section
-      this.spliceSection(0, from, to, ins, value)
-      return true
-    }
-    // Scan back to see if there's another kept section this would fit in
-    for (let pos = this.pos, i = this.sections.length; i > 2 && pos > to;) {
-      let nextIns = this.sections[--i], nextLen = this.sections[--i]
-      let start = pos - nextLen
-      if (nextIns == -1 && start < from) {
-        this.spliceSection(i, from - start, to - start, ins, value)
-        return true
-      }
-      pos = start
-    }
-    return false
-  }
-
-  spliceSection(i: number, from: number, to: number, ins: number, value: SectionData) {
-    let sections: number[] = [], data: SectionData[] = []
-    addSection(sections, data, from, -1, null)
-    addSection(sections, data, to - from, ins, value)
-    addSection(sections, data, this.sections[i] - to, -1, null)
-    this.sections.splice(i, 2, ...sections)
-    this.data.splice(i >> 1, 1, ...data)
-  }
-}
-
 function sliceLen(tokens: readonly Token[]) {
   return tokens.reduce((l, e) => l + (e.tokenType == Token.Type.Node ? e.length : 1), 0)
 }
 
-function createChangeSet(doc: Plot.Doc, spec: ChangeSet.Spec, mayCorrect = true): ChangeSet {
-  let cur: ChangeSetBuilder | null = null
-  let accum: ChangeSet | null = null
-  let doCorrect = false
+function createChangeSet(doc: Plot.Doc, spec: readonly ChangeSet.Change[]): ChangeSet {
+  let sections: number[] = [], data: SectionData[] = [], sectionPos = 0
+  let section = (from: number, to: number, ins: number, d: SectionData) => {
+    if (sectionPos < from) addSection(sections, data, from - sectionPos, -1, null)
+    addSection(sections, data, to - from, ins, d)
+    sectionPos = to
+  }
+  let spilled: ChangeSet.Change[] = []
 
-  let flush = () => {
-    if (cur) {
-      if (cur.pos < cur.docLen) addSection(cur.sections, cur.data, cur.docLen - cur.pos, -1, null)
-      push(ChangeSet.new(cur.sections, cur.data))
-      cur = null
-    }
-  }
-  let push = (set: ChangeSet) => {
-    accum = accum ? accum.compose(transform(set, accum, doc, false, false).set) : set
-  }
-  let section = (from: number, to: number, ins: number, value: SectionData) => {
-    if (!cur?.addSection(from, to, ins, value)) {
-      flush()
-      cur = new ChangeSetBuilder(doc.length)
-      cur.addSection(from, to, ins, value)
-    }
-  }
-
-  let build = (spec: ChangeSet.Spec) => {
-    if (Array.isArray(spec)) {
-      for (let elt of spec) build(elt)
-    } else if (spec instanceof ChangeSet) {
-      flush()
-      push(spec)
-    } else if ("correct" in spec) {
-      flush()
-      let {correct, local} = spec
-      let inner = createChangeSet(doc, correct, false)
-      push(mayCorrect || local ? inner.correct(doc, local) : inner)
-    } else {
-      let {from, to, add, remove, insert, fit} = spec as ChangeSet.Change
-      let modifies = add || remove
-      if (modifies) {
-        if (insert)
-          throw new ValidationError(`A Change object cannot both ${add ? "add" : "remove"} a mark and replace a range`)
-        if (to == null) to = from + 1
+  let floor = 0, correct = false
+  for (let i = 0; i < spec.length; i++) {
+    let {from, to, insert, fit, add, remove} = spec[i], mark = add || remove
+    if (mark) {
+      if (to == null) to = from + 1
+      if (from < floor) throw new Error("Change specs not sorted")
+      if (from < sectionPos) {
+        spilled.push(spec[i])
+      } else {
         if (add) {
           markableSections(doc, from, to, add.type.spanning, (node, from, to) => {
             if (!doc.schema.markAllowed(add.type, node.type)) return false
@@ -848,24 +792,31 @@ function createChangeSet(doc: Plot.Doc, spec: ChangeSet.Spec, mayCorrect = true)
             return true
           })
         }
-      } else {
-        if (to == null) to = from
-        let context = insert instanceof Slice ? insert.context : Slice.empty.context
-        insert = !insert ? noTokens : insert instanceof Slice ? insert.content : insert
-        if (to <= from) to = from
-        if (fit) {
-          doCorrect = true
-          ;({from, to, tokens: insert} =
-            fitReplacement(doc, doc.resolve(from), doc.resolve(to), insert, context))
-        }
-        if (insert.length || to != from)
-          section(from, to, sliceLen(insert), insert)
       }
+      floor = from
+    } else {
+      if (from < sectionPos) throw new Error("Change specs not sorted")
+      if (to == null) to = from
+      floor = to
+      if (fit) {
+        let [tokens, context] = fit instanceof Slice ? [fit.content, fit.context] : [fit, none]
+        let fitted = fitChange(doc, from, to, tokens, context)
+        if (fitted.from < sectionPos) {
+          spilled.push(spec[i])
+          continue
+        }
+        ;({insert, from, to} = fitted)
+        correct = true
+      } else if (!insert) {
+        insert = none
+      }
+      section(from, to, sliceLen(insert), insert)
     }
   }
-  build(spec)
-  flush()
-  return !accum ? ChangeSet.empty(doc.length) : doCorrect && mayCorrect ? (accum as ChangeSet).correct(doc) : accum
+  if (sectionPos < doc.length) addSection(sections, data, doc.length - sectionPos, -1, null)
+  let set = ChangeSet.new(sections, data)
+  if (correct) set = set.correct(doc)
+  return spilled.length ? set.merge(doc, createChangeSet(doc, spilled)) : set
 }
 
 // Produce a version of setA that applies to the document after setB
@@ -1431,6 +1382,12 @@ function splatContext(top: Token[], cx: BuildContext) {
 
 function isFitBarrier(plot: Plot.Type) {
   return plot.isolating || plot.isInline
+}
+
+function fitChange(doc: Plot.Doc, fromPos: number, toPos: number, tokens: readonly Token[], context: readonly Plot.Tag[]) {
+  let from = doc.resolve(fromPos), to = doc.resolve(toPos)
+  if (!tokens.length) return fitDeletion(doc, from, to)
+  return {from, to, insert: tokens} // FIXME
 }
 
 function fitReplacement(doc: Plot.Doc, from: Pos, to: Pos, tokens: readonly Token[], context: readonly Plot.Tag[]) {
