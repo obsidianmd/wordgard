@@ -875,7 +875,9 @@ function transform(setA: ChangeSet, setB: ChangeSet, doc: Plot.Doc, before: bool
     throw new ValidationError("Transforming a change that doesn't match the start document")
   let sections: number[] = [], data: SectionData[] = []
   let fitter = fit ? new ChangeFitter(doc, false) : null
-  let a = new SectionIter(setA.sections, setA.data), b = new SectionIter(setB.sections, setB.data), pos = 0
+  let a = new SectionIter(setA.sections, setA.data), b = new SectionIter(setB.sections, setB.data)
+  // Tracks the position in the start document
+  let pos = 0
   // Iterate over both sets in parallel. inserted tracks, for changes
   // in A that have to be processed piece-by-piece, whether their
   // content has been inserted already, and refers to the section
@@ -896,7 +898,7 @@ function transform(setA: ChangeSet, setB: ChangeSet, doc: Plot.Doc, before: bool
       // that (and process any changes in A it covers).
       let end = pos + b.len
       addSection(sections, data, b.ins, -1, null)
-      if (fitter) fitter.replaced(b.tokens, pos, end, true)
+      if (fitter) fitter.replaced(b.tokens, pos, end)
       while (pos < end) {
         if (a.done) throw new ValidationError("Mismatched change sets")
         let piece = Math.min(a.len, end - pos)
@@ -920,7 +922,7 @@ function transform(setA: ChangeSet, setB: ChangeSet, doc: Plot.Doc, before: bool
           len += piece
           b.forward(piece)
         } else if (b.ins == 0 && pos + b.len < end) {
-          if (fitter) fitter.replaced(b.tokens, pos, pos + b.len, true)
+          if (fitter) fitter.replaced(b.tokens, pos, pos + b.len)
           pos += b.len
           b.next()
         } else {
@@ -1074,21 +1076,22 @@ class ChangeFitter implements Pos.Walker, SliceWalker {
   lastCoverTo = -1
   doubleDeleteDelta = 0
 
-  // Move past a replaced range.
-  replaced(tokens: readonly Token[], from: number, to: number, covering = false) {
+  // Move past a replaced range. `from`-`to` provides the range of the
+  // old document 
+  replaced(tokens: readonly Token[], from: number, to: number) {
     this.doubleDeleteDelta = 0
-    if (covering) {
-      this.lastCoverFrom = from
-      this.lastCoverTo = to
-    } else if (tokens.length) {
+
+    if (from != to) {
       let overlapFrom = Math.max(from, this.lastCoverFrom)
       let overlapTo = Math.min(to, this.lastCoverTo)
       if (overlapFrom < overlapTo) {
         counter.countDelta(this.getPos(overlapFrom), overlapTo - overlapFrom)
         this.doubleDeleteDelta = counter.count
+      } else {
+        this.lastCoverFrom = from
+        this.lastCoverTo = to
       }
-    }
-    if (from != to) {
+
       this.delInputPos = counter.countDelta(this.getPos(from), to - from)
       this.inputDelta -= counter.count
     }
