@@ -999,6 +999,8 @@ class FitLevel {
   }
 }
 
+// Helper to count the difference between open and close token count
+// in some piece of document.
 const counter = {
   count: 0,
   skip() {},
@@ -1020,13 +1022,19 @@ class ChangeFitter implements Pos.Walker, SliceWalker {
   // Patches emitted to make the change valid
   patches: {from: number, to: number, insert: Token[]}[] = []
 
+  // The difference between the depth of the current stack and the
+  // depth of the original document at the current position.
   stackDelta = 0
+  // The difference between the number of open tokens and close tokens
+  // in inserted content seen so far, or the depth added by that content.
   inputDelta = 0
 
   // The context at the start of the current preserved range
   activeContext: Pos | null = null
   activeContextPos = -1
 
+  // Used to schedule synchronization to the original context when
+  // `this.local` is true.
   nextSync = -1
 
   schema: Schema
@@ -1072,21 +1080,26 @@ class ChangeFitter implements Pos.Walker, SliceWalker {
     this.inputPos = inputPos.advance(to - from, this)
   }
 
+  // Track the last range covered by a replacement, in order to be
+  // able to determine double deletion
   lastCoverFrom = -1
   lastCoverTo = -1
+  // When > 0, indicates that we're transforming changes that both
+  // overwrote the same opening tokens. When < 0, closing tokens were
+  // overwritten twice. This would cause unintended depth changes in
+  // the output, so the fitter compensates by swallowing some tokens
+  // to restore the depth balance.
   doubleDeleteDelta = 0
 
   // Move past a replaced range. `from`-`to` provides the range of the
   // old document 
   replaced(tokens: readonly Token[], from: number, to: number) {
-    this.doubleDeleteDelta = 0
-
     if (from != to) {
       let overlapFrom = Math.max(from, this.lastCoverFrom)
       let overlapTo = Math.min(to, this.lastCoverTo)
       if (overlapFrom < overlapTo) {
         counter.countDelta(this.getPos(overlapFrom), overlapTo - overlapFrom)
-        this.doubleDeleteDelta = counter.count
+        this.doubleDeleteDelta += counter.count
       } else {
         this.lastCoverFrom = from
         this.lastCoverTo = to
@@ -1101,10 +1114,19 @@ class ChangeFitter implements Pos.Walker, SliceWalker {
       this.nextSync = Math.max(this.nextSync, localSyncPosAfter(this.inputPos = this.getPos(to)))
   }
 
+  // Find a place to fit the given tag. Will adjust the context if
+  // necessary and return true if a fit is found. Will make no changes
+  // and return false otherwise.
   fit(tag: Node.Tag) {
     if (this.schema.canContain(this.stack.tag.type, tag.type)) return true
     let fix: {leave: number, enter: readonly Plot.Tag[], cost: number, context: boolean} | null = null
+    // The difference between the current stack depth (relative to the
+    // start doc) and the depth the inserted content tried to
+    // add/remove is used to bias the search towards the likely
+    // intended depth.
     let dDelta = this.stackDelta - this.inputDelta
+    // Scan down the stack trying to find a place where the tag fits,
+    // using a cost heuristic to compare different positions.
     for (let level: FitLevel | null = this.stack, leave = 0, leaveCost = 0; level; level = level.next, leave++) {
       if (fix && leaveCost > fix.cost) break
       let enter = this.schema.findWrapping(level.tag.type, tag.type)
@@ -1113,6 +1135,8 @@ class ChangeFitter implements Pos.Walker, SliceWalker {
         if (!fix || fix.cost > cost && !fix.context)
           fix = {leave, enter, cost, context: false}
       }
+      // At the start of a preserved section, bias towards syncing up
+      // with the original context if possible
       if (this.activeContextPos == this.pos) {
         let top = this.activeContext?.parent || null
         for (let cx = top, i = 1; cx; cx = cx.parent, i++) {
@@ -1147,6 +1171,8 @@ class ChangeFitter implements Pos.Walker, SliceWalker {
     return true
   }
 
+  // Force the current depth and context back to that of the old doc
+  // at this position.
   syncToContext(context: Pos) {
     let cur = [], sync = []
     for (let l = this.stack as FitLevel | null; l; l = l.next) cur.push(l)
@@ -1173,6 +1199,8 @@ class ChangeFitter implements Pos.Walker, SliceWalker {
     this.stack = this.stack.next!
   }
 
+  // Emit a patch that deletes `length` tokens at `this.pos` and
+  // optionally replaces them with the given tokens.
   patch(length: number, ...insert: Token[]) {
     let prev = this.patches.length ? this.patches[this.patches.length - 1] : null
     if (prev && prev.to == this.pos) {
@@ -1183,8 +1211,9 @@ class ChangeFitter implements Pos.Walker, SliceWalker {
     }
   }
 
-  // Enter a plot
-
+  // Try to enter a plot, adding it to `this.stack`. If
+  // `doubleDeleteDelta` is positive or the plot does not fit, just
+  // drop it.
   enter(tag: Plot.Tag, inserting: boolean) {
     if (inserting) this.inputDelta++
     if (this.doubleDeleteDelta > 0) {
@@ -1200,6 +1229,7 @@ class ChangeFitter implements Pos.Walker, SliceWalker {
     this.pos++
   }
 
+  // Try to leave a plot.
   leave(inserting: boolean) {
     if (inserting) this.inputDelta--
     if (this.doubleDeleteDelta < 0) {
@@ -1215,17 +1245,8 @@ class ChangeFitter implements Pos.Walker, SliceWalker {
     this.pos++
   }
 
-  // These next three methods form the SliceWalker interface, called
-  // by Slice.run from replaced.
-
-  open(tag: Plot.Tag) { this.enter(tag, true) }
-  close() { this.leave(true) }
-  node(node: Node) { this.skip(node) }
-
-  // These three are called by Pos.advance while moving through an
-  // unchanged range (Pos.Walker interface)
-
-  skip(node: Node) {
+  // Try to insert a node at the current position.
+  insert(node: Node) {
     if (this.fit(node.tag))
       this.stack.flags &= ~FitFlag.NeedsChild
     else
@@ -1233,22 +1254,31 @@ class ChangeFitter implements Pos.Walker, SliceWalker {
     this.pos += node.length
   }
 
-  enterPlot(node: Plot) { this.enter(node.tag, false) }
+  // These next three methods form the SliceWalker interface, called
+  // by Slice.run from replaced.
 
+  open(tag: Plot.Tag) { this.enter(tag, true) }
+  close() { this.leave(true) }
+  node(node: Node) { this.insert(node) }
+
+  // These three are called by Pos.advance while moving through an
+  // unchanged range (Pos.Walker interface)
+
+  skip(node: Node) { this.insert(node) }
+  enterPlot(node: Plot) { this.enter(node.tag, false) }
   leavePlot() { this.leave(false) }
 
   // Finish the patch. Returns null if nothing has to be changed, or a
   // change set that starts from the document after the input change
   // set, containing the patch.
-
   finish(): ChangeSet | null {
     while (this.stack.next || (this.stack.flags && FitFlag.NeedsChild)) {
       if (this.stack.flags & FitFlag.NeedsChild) {
         this.patch(0, this.schema.createDefault(this.stack.tag.type))
         this.stack.flags &= ~FitFlag.NeedsChild
       } else {
-        this.patch(0, Plot.End)
-        this.stack = this.stack.next!
+        this.patch(0, Plot.End) 
+       this.stack = this.stack.next!
       }
     }
     if (!this.patches.length) return null
