@@ -132,26 +132,32 @@ export class Correction {
     let plan = planCache.get(tr)
     if (!plan)
       planCache.set(tr, plan = scanChanges(tr.changes, tr.newDoc, tr.startState.facet(corrections)))
-    let changes: ChangeSet.Spec[] = []
+    let changes: ChangeSet | undefined
     for (let elt of plan) if (elt.correction == this) {
       let change = this.correct(elt.node)
-      if (change) changes.push(change)
+      if (change) {
+        let set = ChangeSet.create(tr.newDoc, change)
+        changes = changes ? changes.merge(tr.newDoc, set) : set
+      }
     }
-    return changes.length ? {changes, sequential: true} : null
+    return changes ? {changes, sequential: true} : null
   }
 
   /// This method can be used to run a correction agains all matching
   /// nodes in an existing document. If the correction makes any
   /// changes, the method returns a transaction with those changes.
   scan(state: GardState) {
-    let changes: ChangeSet.Spec[] = []
+    let changes: ChangeSet | undefined
     state.doc.iterate((node, pos) => {
       if (state.schema.matchNode(node.type, this.query) && (this.event == CorrectionEvent.Marks || node.isPlot)) {
         let change = this.correct(state.doc.resolveNode(pos)!)
-        if (change) changes.push(change)
+        if (change) {
+          let set = ChangeSet.create(state.doc, change)
+          changes = changes ? changes.merge(state.doc, set) : set
+        }
       }
     })
-    if (changes.length) return state.update({changes})
+    if (changes) return state.update({changes})
     return null
   }
 
@@ -182,12 +188,15 @@ export class Correction {
   /// an editor state transaction.)
   static check(changes: ChangeSet, doc: Plot.Doc, corrections: readonly Correction[]) {
     if (!corrections.length || changes.empty) return null
-    let plan = scanChanges(changes, doc, corrections), changed: ChangeSet.Spec[] = []
+    let plan = scanChanges(changes, doc, corrections), changed: ChangeSet | null = null
     for (let c of corrections) for (let elt of plan) if (elt.correction == c) {
       let change = c.correct(elt.node)
-      if (change) changed.push(change)
+      if (change) {
+        let set = ChangeSet.create(doc, change)
+        changed = changed ? changed.merge(doc, set) : set
+      }
     }
-    return changed.length ? ChangeSet.create(doc, changed) : null
+    return changed
   }
 
   /// @internal

@@ -265,7 +265,7 @@ export class InputState {
               sel.head != (type == "deleteContentBackward" ? range.to : range.from)
             : sel.from != range.from || sel.to != range.to)))) {
       // The browser is firing a deleteContent event to delete a random range.
-      wg.dispatch({changes: {from: range.from, to: range.to, fit: true}, userEvent: "delete"})
+      wg.dispatch({changes: {from: range.from, to: range.to, fit: []}, userEvent: "delete"})
     } else if (command) {
       Command.dispatch(wg, command)
     } else if (type == "insertText") {
@@ -281,7 +281,7 @@ export class InputState {
       let {from, to} = this.unflushedSelection ? wg.state.selection : range!
       let sel = wg.state.selection, touchesSel = from <= sel.to && to >= sel.from
       if (read) wg.dispatch({
-        changes: {from, to, insert: read, fit: true},
+        changes: {from, to, fit: read},
         selection: touchesSel ? (cx, changes) => {
           return GardSelection.near(cx, changes.mapPos(to, 1), -1)
         } : undefined,
@@ -481,7 +481,7 @@ export function doPaste(
   }
   if (slice) {
     wg.dispatch({
-      changes: {correct: {from, to, insert: slice, fit: true}, local: true},
+      changes: {from, to, fit: slice},
       selection: targetRange ? undefined : (cx, changes) => GardSelection.near(cx, changes.mapPos(to, 1), -1),
       userEvent: "input.paste",
       scrollIntoView: !targetRange
@@ -707,7 +707,7 @@ function copy(wg: Wordgard, event: ClipboardEvent) {
     writeClipboard(state, slice, event.clipboardData)
     if (event.type == "cut" && !state.readOnly)
       wg.dispatch({
-        changes: state.selection.ranges.map(r => ({from: r.from, to: r.to, fit: true})),
+        changes: state.selection.replaceWith([]),
         selection: (cx, changes) => GardSelection.near(cx, changes.mapPos(state.selection.from, -1)),
         scrollIntoView: true,
         userEvent: "delete.cut"
@@ -875,10 +875,10 @@ const baseHandlers: {[e in keyof HTMLElementEventMap]?: (wg: Wordgard, event: HT
     let dropPos = wg.posAtCoords({x: event.clientX, y: event.clientY}).pos
     let {draggedContent} = wg.inputState
     let del = draggedContent && dragMovesSelection(wg, event)
-      ? {correct: {from: draggedContent.from, to: draggedContent.to}, local: true} : null
-    if (wg.state.facet(dropHandler).some(f => f(wg, event, dropPos, del ? del.correct : null, slice)))
+      ? {from: draggedContent.from, to: draggedContent.to, fit: []} : null
+    if (wg.state.facet(dropHandler).some(f => f(wg, event, dropPos, del, slice)))
       return true
-    let ins = {correct: {from: dropPos, insert: slice, fit: true}, local: true}
+    let ins = {from: dropPos, fit: slice}
     let changes = ChangeSet.create(wg.state.doc, del ? [del, ins] : ins)
     wg.focus()
     wg.dispatch({

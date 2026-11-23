@@ -2,7 +2,7 @@ import ist from "ist"
 import {Plot, Mark, Leaf, Node, Slice, ChangeSet, type Token, Schema} from "wordgard/doc"
 import {CodeBlockLanguage, Emphasis, Strong, Link, ImageAlt,
         Table, TableRow, BlockCell, Doc, Paragraph} from "wordgard/types"
-import {permute, open, close, slice, rDoc, rChange} from "./generate.ts"
+import {permute, open, close, toks, rDoc, rChange} from "./generate.ts"
 import {basicBuilders, basicSchema, builder, tag, maybeTag, eq} from "./schema.ts"
 const {doc, p, h1, blockquote, ol, ul, li, pre, preLang, hr, img, imgAlt, $img, a, em, strong,
        table, tr, tdB} = basicBuilders
@@ -15,11 +15,11 @@ type ChangeData = (Token | string)[] | {add: Mark} | {remove: Mark}
 // Construct a change set starting from the given document, using
 // pairs of tags (i*2, i*2+1 ?? i*2) as the extent of each change.
 function mk(doc: Plot.Doc, changes: readonly ChangeData[]) {
-  return ChangeSet.create(doc, changes.map((ch, i): ChangeSet.Spec => {
+  return ChangeSet.create(doc, changes.map((ch, i): ChangeSet.Change => {
     let from = tag(doc, i * 2)
     if (from == null) throw new Error(`No start position defined for change ${i}`)
     let to = maybeTag(doc, i * 2 + 1) ?? from
-    if (Array.isArray(ch)) return {from, to, insert: slice(...ch)}
+    if (Array.isArray(ch)) return {from, to, insert: toks(...ch)}
     let {add, remove} = ch as {add?: Mark, remove?: Mark}
     return add ? {from, to, add: add} : {from, to, remove: remove}
   }))
@@ -51,10 +51,6 @@ describe("ChangeSet", () => {
 
     it("can apply multiple inline replacements", () => {
       testApply(doc(p(0, " and ", 2)), [["one"], ["two"]], doc(p("one and two")))
-    })
-
-    it("can apply multiple inline replacements provided in inverted order", () => {
-      testApply(doc(p(2, " and ", 0)), [["one"], ["two"]], doc(p("two and one")))
     })
 
     it("can split a node", () => {
@@ -152,23 +148,22 @@ describe("ChangeSet", () => {
   describe("fit", () => {
     it("can handle overlapping conflicting changes", () => {
       let d = doc(p("abc"), p("def"))
-      let ch = ChangeSet.create(d, [
-        {from: 0, insert: slice(open(blockquote())), fit: true},
-        {from: 5, insert: slice(close), fit: true},
-        {from: 4, to: 6}
+      let ch = ChangeSet.merge(d, [
+        [{from: 0, insert: [open(blockquote())]}, {from: 5, insert: [close]}],
+        {from: 4, to: 6, fit: []}
       ])
       ist(ch.apply(d), doc(blockquote(p("abc")), p("def")), eq)
     })
 
     it("inserts required nodes", () => {
       let d = doc(blockquote(pre("x")))
-      ist(ChangeSet.create(d, {from: 1, to: 4, fit: true}).apply(d), doc(p()), eq)
-      ist(ChangeSet.create(d, {from: 0, to: 5, fit: true}).apply(d), doc(p()), eq)
+      ist(ChangeSet.create(d, {from: 1, to: 4, fit: []}).apply(d), doc(p()), eq)
+      ist(ChangeSet.create(d, {from: 0, to: 5, fit: []}).apply(d), doc(p()), eq)
     })
 
     it("adds wrapper nodes", () => {
       let d = doc(p())
-      ist(ChangeSet.create(d, {from: 0, insert: slice(li(p("a"))), fit: true}).apply(d),
+      ist(ChangeSet.create(d, {from: 0, fit: toks(li(p("a")))}).apply(d),
           doc(ul(li(p("a"))), p()), eq)
     })
 
@@ -180,113 +175,115 @@ describe("ChangeSet", () => {
         shape: {element: "wrapper"}
       })
       let schema = Schema.define([...basicSchema.nodes, Wrapper, Inner])
-      let doc = schema.doc([p()]), ch = ChangeSet.create(doc, {from: 0, insert: slice(Inner), fit: true})
+      let doc = schema.doc([p()]), ch = ChangeSet.create(doc, {from: 0, fit: toks(Inner)})
       ist(ch.apply(doc), schema.doc([Wrapper.create([Inner]), p()]), eq)
     })
 
     it("discards extra close tokens", () => {
       let d = doc(blockquote(p("a")))
-      ist(ChangeSet.create(d, {from: 4, insert: slice(close, close, close), fit: true}).apply(d), d, eq)
+      ist(ChangeSet.create(d, {from: 4, fit: toks(close, close, close)}).apply(d), d, eq)
     })
 
     it("can change the depth of existing content", () => {
       let d = doc(p("abc"))
-      ist(ChangeSet.create(d, {from: 1, insert: slice("x", close, open(blockquote()), open(p())), fit: true}).apply(d),
-          doc(p("x"), blockquote(p("abc"))), eq)
+      ist(ChangeSet.create(d, [
+        {from: 1, insert: toks("x", close, open(blockquote()), open(p()))},
+        {from: 5, insert: [close]}
+      ]).apply(d), doc(p("x"), blockquote(p("abc"))), eq)
     })
 
     it("uses slice context for fitting", () => {
       let d = doc(p("a"))
       let src = doc(h1("hello"))
-      ist(ChangeSet.create(d, {from: 3, insert: Slice.get(src, 1, 5), fit: true}).apply(d),
+      ist(ChangeSet.create(d, {from: 3, fit: Slice.get(src, 1, 5)}).apply(d),
           doc(p("a"), h1("hell")), eq)
     })
 
     it("preserves the type of partially-deleted nodes", () => {
       let d = doc(p("one"), h1("two"))
-      ist(ChangeSet.create(d, {from: 0, to: 7, fit: true}).apply(d),
+      ist(ChangeSet.create(d, {from: 0, to: 7, fit: []}).apply(d),
           doc(h1("wo")), eq)
     })
 
     it("expands deletions to cover opening tokens", () => {
       let d = doc(h1("one"), p("two"))
-      ist(ChangeSet.create(d, {from: 1, to: 7, fit: true}).apply(d),
+      ist(ChangeSet.create(d, {from: 1, to: 7, fit: []}).apply(d),
           doc(p("wo")), eq)
     })
 
     it("expands deletions to cover multiple opening tokens", () => {
       let d = doc(blockquote(h1("one")), p("two"))
-      ist(ChangeSet.create(d, {from: 2, to: 9, fit: true}).apply(d),
+      ist(ChangeSet.create(d, {from: 2, to: 9, fit: []}).apply(d),
           doc(p("wo")), eq)
     })
 
     it("expands deletions covering an entire block-content node", () => {
       let d = doc(blockquote(p("one"), p("two")))
-      ist(ChangeSet.create(d, {from: 2, to: 10, fit: true}).apply(d),
+      ist(ChangeSet.create(d, {from: 2, to: 10, fit: []}).apply(d),
           doc(p()), eq)
     })
 
     it("expands deletions asymetrically covering an entire block-content node", () => {
       let d = doc(blockquote(p("one"), p("two")))
-      ist(ChangeSet.create(d, {from: 1, to: 10, fit: true}).apply(d),
+      ist(ChangeSet.create(d, {from: 1, to: 10, fit: []}).apply(d),
           doc(p()), eq)
-      ist(ChangeSet.create(d, {from: 2, to: 11, fit: true}).apply(d),
+      ist(ChangeSet.create(d, {from: 2, to: 11, fit: []}).apply(d),
           doc(p()), eq)
     })
 
     it("doesn't expand deletions covering a full textblock", () => {
       let d = doc(blockquote(p("one")))
-      ist(ChangeSet.create(d, {from: 2, to: 5, fit: true}).apply(d),
+      ist(ChangeSet.create(d, {from: 2, to: 5, fit: []}).apply(d),
           doc(blockquote(p())), eq)
     })
 
     it("expands replacements to use defining context", () => {
       let d = doc(p("..."))
       let src = doc(ul(li(p("one")), li(p("two"))))
-      ist(ChangeSet.create(d, {from: 1, insert: Slice.get(src, 3, 13), fit: true}).apply(d),
+      ist(ChangeSet.create(d, {from: 1, fit: Slice.get(src, 3, 13)}).apply(d),
           doc(ul(li(p("one")), li(p("two...")))), eq)
     })
 
     it("doesn't expand when not covering or closing the entire node", () => {
       let d = doc(p("hi"))
       let src = doc(h1("!"))
-      ist(ChangeSet.create(d, {from: 1, to: 2, insert: Slice.get(src, 1, 2), fit: true}).apply(d),
+      ist(ChangeSet.create(d, {from: 1, to: 2, fit: Slice.get(src, 1, 2)}).apply(d),
           doc(p("!i")), eq)
     })
 
     it("expands placement into an empty textblock", () => {
       let d = doc(p())
       let src = doc(h1("!"))
-      ist(ChangeSet.create(d, {from: 1, insert: Slice.get(src, 1, 2), fit: true}).apply(d),
+      ist(ChangeSet.create(d, {from: 1, fit: Slice.get(src, 1, 2)}).apply(d),
           doc(h1("!")), eq)
     })
 
     it("properly closes fitted nodes", () => {
       let d = doc(p("a"), p("b"))
       let src = doc(ul(li(p("c"))))
-      ist(ChangeSet.create(d, {from: 1, to: 2, insert: Slice.get(src, 2, 4), fit: true}).apply(d),
+      ist(ChangeSet.create(d, {from: 1, to: 2, fit: Slice.get(src, 2, 4)}).apply(d),
           doc(ul(li(p("c"))), p("b")), eq)
     })
 
     it("wraps text at the top level in a textblock", () => {
       let d = doc(p("ab"), p("cd"))
       ist(ChangeSet.create(d, [
-        {from: 0, insert: slice(".."), fit: true},
-        {from: 8, insert: slice(".."), fit: true},
+        {from: 0, fit: toks("..")},
+        {from: 8, fit: toks("..")},
       ]).apply(d), doc(p(".."), p("ab"), p("cd"), p("..")), eq)
     })
 
     it("moves block insertions out of textblocks", () => {
       let d = doc(h1("abc"), p("def"))
-      ist(ChangeSet.create(d, {from: 1, insert: [hr], fit: true}).apply(d),
+      ist(ChangeSet.create(d, {from: 1, fit: [hr]}).apply(d),
           doc(hr, h1("abc"), p("def")), eq)
-      ist(ChangeSet.create(d, {from: 4, insert: [hr], fit: true}).apply(d),
+      ist(ChangeSet.create(d, {from: 4, fit: [hr]}).apply(d),
           doc(h1("abc"), hr, p("def")), eq)
     })
 
     it("prefers defining context over made-up wrappers", () => {
       let d = tdoc(table(tr(tdB(p())))), src = tdoc(ul(li(p("a")), li(p("b"))))
-      let ch = ChangeSet.create(d, {correct: {from: 3, to: 5, insert: Slice.get(src, 3, 9), fit: true}, local: true})
+      let ch = ChangeSet.create(d, {from: 3, to: 5, fit: Slice.get(src, 3, 9)})
       ist(ch.apply(d), tdoc(table(tr(tdB(ul(li(p("a")), li(p("b"))))))), eq)
     })
   })
@@ -294,16 +291,16 @@ describe("ChangeSet", () => {
   describe("compose", () => {
     let d = doc(p("one ", em("two")), p("three"))
     let changes = {
-      ins: ChangeSet.create(d, {from: 1, insert: slice("zero ")}),
-      ins2: ChangeSet.create(d, {from: 5, insert: slice($img)}),
+      ins: ChangeSet.create(d, {from: 1, insert: toks("zero ")}),
+      ins2: ChangeSet.create(d, {from: 5, insert: toks($img)}),
       del: ChangeSet.create(d, {from: 1, to: 4}),
       del2: ChangeSet.create(d, {from: 6, to: 7}),
       delP: ChangeSet.create(d, {from: 0, to: 9}),
       mark: ChangeSet.create(d, {from: 5, to: 15, add: Strong}),
       unmark: ChangeSet.create(d, {from: 5, to: 8, remove: Emphasis}),
       join: ChangeSet.create(d, {from: 8, to: 10}),
-      split: ChangeSet.create(d, {from: 4, to: 5, insert: slice(close, open(p()))}),
-      wrap: ChangeSet.create(d, [{from: 0, insert: slice(open(ol()), open(li()))}, {from: 16, insert: slice(close, close)}])
+      split: ChangeSet.create(d, {from: 4, to: 5, insert: toks(close, open(p()))}),
+      wrap: ChangeSet.create(d, [{from: 0, insert: toks(open(ol()), open(li()))}, {from: 16, insert: toks(close, close)}])
     }
 
     function testCompose(set: (keyof typeof changes)[], expect: Plot.Doc) {
@@ -358,7 +355,7 @@ describe("ChangeSet", () => {
 
     it("can apply modifications to content inserted by earlier patches", () => {
       let d = doc(p("abcde"))
-      let ch1 = ChangeSet.create(d, {from: 1, insert: slice("XY")})
+      let ch1 = ChangeSet.create(d, {from: 1, insert: toks("XY")})
       let d2 = ch1.apply(d)
       let ch2 = ChangeSet.create(d2, {from: 2, to: 5, add: Emphasis})
       let composed = ch1.compose(ch2)
@@ -367,7 +364,7 @@ describe("ChangeSet", () => {
 
     it("can handle insertions in replaced content", () => {
       let d = doc(ol(0, li(p("a")), 1)), ch1 = mk(d, [[li(p())]])
-      let d2 = ch1.apply(d), ch2 = ChangeSet.create(d2, [{from: 3, insert: slice("b")}])
+      let d2 = ch1.apply(d), ch2 = ChangeSet.create(d2, [{from: 3, insert: toks("b")}])
       ist(ch1.compose(ch2).apply(d), ch2.apply(d2), eq)
     })
 
@@ -490,8 +487,8 @@ describe("ChangeSet", () => {
 
     it("handles overwritten open tokens", () => {
       let d = doc(p("x"), p("y"))
-      let ch1 = ChangeSet.create(d, {from: 0, to: 1, insert: slice(open(h1()))})
-      let ch2 = ChangeSet.create(d, {from: 0, to: 1, insert: slice(open(pre()))}).transform(d, ch1)
+      let ch1 = ChangeSet.create(d, {from: 0, to: 1, insert: toks(open(h1()))})
+      let ch2 = ChangeSet.create(d, {from: 0, to: 1, insert: toks(open(pre()))}).transform(d, ch1)
       ist(ch2.apply(ch1.apply(d)), doc(h1("x"), p("y")), eq)
     })
 

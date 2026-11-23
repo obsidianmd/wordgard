@@ -14,7 +14,7 @@ export const tableCorrection = Correction.onContent(Table, pos => {
   let {schema} = pos.doc
   // Track which rows we must add cells to, so that we can adjust that
   // when fixing collisions.
-  let mustAdd: number[] = [], changes: ChangeSet.Spec[] = []
+  let mustAdd: number[] = [], changes: ChangeSet.Change[] = []
   for (let i = 0; i < map.height; i++) mustAdd.push(0)
   for (let i = 0; i < map.data.problems.length; i++) {
     let prob = map.data.problems[i]

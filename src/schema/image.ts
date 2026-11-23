@@ -227,7 +227,7 @@ export namespace image {
     let dropPos = {x: event.clientX, y: event.clientY}
     Promise.all(uploads).then(urls => {
       wg.dispatch({
-        changes: {from: wg.posAtCoords(dropPos).pos, insert: urls.map(u => type.of(u)), fit: true},
+        changes: {from: wg.posAtCoords(dropPos).pos, fit: urls.map(u => type.of(u))},
         userEvent: "drop.image"
       })
     }, err => {

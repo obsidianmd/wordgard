@@ -52,12 +52,12 @@ export class InputRule {
       apply: (state, match) => {
         let wrapper = typeof tag == "function" ? tag(match) : tag
         let {from, to} = match[0]
-        let changes: ChangeSet.Spec[] = [{from: from.pos, to: to.pos}]
+        let changes: ChangeSet.Spec[] = [{from: from.pos, to: to.pos, fit: []}]
         let range = findWrappable(from, from, wrapper)
         if (!range) return null
         changes.push(wrapBlockRange(range, wrapper))
         return autoJoinBlocks(state, {
-          changes,
+          changes: ChangeSet.merge(state.doc, changes),
           annotations: history.isolate.of(true)
         })
       },

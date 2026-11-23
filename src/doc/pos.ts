@@ -80,6 +80,7 @@ export class Pos {
   /// it, not counting the document).
   get depth() { return this.parent.depth }
 
+  // FIXME this is going to do two scans on every call. Maybe find some other solution for this access pattern
   /// Get the parent plot at the given depth.
   parentAt(depth: number) {
     let d = this.depth

@@ -14,7 +14,7 @@ function toggleLink(wg: Wordgard) {
   }
   let {selection, doc} = wg.state
   if (selection.empty) return false
-  let remove: ChangeSet.Spec[] = []
+  let remove: ChangeSet.Change[] = []
   for (let {from, to} of selection.ranges) doc.iterate(from, to, (node, pos) => {
     let has = Link.isInSet(node.marks)
     if (has) remove.push({from: pos, to: pos + node.length, remove: has})

@@ -38,7 +38,7 @@ export const toggleHeaderCell: Command.Pure = ({state}) => {
   let cx = tableContext(state), header = headerCellTag(state.schema)
   if (!cx || !header) return false
   let cells = cx.cells.map(c => cx.map.getCell(c))
-  let changes: ChangeSet.Spec[] = []
+  let changes: ChangeSet.Change[] = []
   if (cells.some(x => x.type != header.type)) {
     for (let i = 0; i < cells.length; i++) {
       let cell = cells[i], pos = cx.cells[i]
@@ -71,7 +71,7 @@ export const addColumn: Command.Pure<"before" | "after"> = ({state}, side) => {
   let {map} = cx, rect = selectedRect(state, cx)
   let col = side == "before" ? rect.startCol : rect.endCol
 
-  let changes: ChangeSet.Spec[] = [], adjusted = new Set<number>()
+  let changes: ChangeSet.Change[] = [], adjusted = new Set<number>()
   for (let row = 0, pos; row < map.height; row++) {
     if (col > 0 && col < map.width && map.cellAt(col - 1, row) == (pos = map.cellAt(col, row)) && pos != null) {
       // Inside a col-spanning cell
@@ -98,13 +98,13 @@ export const deleteColumn: Command.Pure = ({state}) => {
   let {map} = cx, rect = selectedRect(state, cx)
   if (rect.startCol == 0 && rect.endCol == map.width) {
     return {
-      changes: {from: map.tablePos, to: map.tablePos + map.table.length, fit: true},
+      changes: {from: map.tablePos, to: map.tablePos + map.table.length, fit: []},
       selection: cx => GardSelection.near(cx, map.tablePos, 1, -1),
       userevent: "delete.table"
     }
   }
 
-  let changes: ChangeSet.Spec[] = [], handled = new Set<number>(), delPos = state.selection.from
+  let changes: ChangeSet.Change[] = [], handled = new Set<number>(), delPos = state.selection.from
   for (let row = 0; row < map.height; row++) {
     for (let col = rect.startCol; col < rect.endCol;) {
       let cell = map.cellAt(col, row)
@@ -153,7 +153,7 @@ export const addRow: Command.Pure<"before" | "after"> = ({state}, side) => {
   let {map} = cx, rect = selectedRect(state, cx)
   let row = side == "before" ? rect.startRow : rect.endRow
 
-  let changes: ChangeSet.Spec[] = [], adjusted = new Set<number>()
+  let changes: ChangeSet.Change[] = [], adjusted = new Set<number>()
   let cellCount = map.width
   if (row > 0 && row < map.height) {
     // Look for row-spanning cells overlapping the new row
@@ -186,13 +186,13 @@ export const deleteRow: Command.Pure = ({state}) => {
   let {map} = cx, rect = selectedRect(state, cx)
   if (rect.startRow == 0 && rect.endRow == map.height) {
     return {
-      changes: {from: map.tablePos, to: map.tablePos + map.table.length, fit: true},
+      changes: {from: map.tablePos, to: map.tablePos + map.table.length, fit: []},
       selection: cx => GardSelection.near(cx, map.tablePos, 1, -1),
       userEvent: "delete.table"
     }
   }
 
-  let changes: ChangeSet.Spec[] = [], handled = new Set<number>()
+  let changes: ChangeSet.Change[] = [], handled = new Set<number>()
   // Look for cells that stick into or out of the deleted rows through rowspan
   for (let col = 0; col < map.width; col++) {
     if (rect.startRow > 0) {
@@ -242,7 +242,7 @@ export const mergeCells: Command.Pure = ({state}) => {
   let {map} = cx, rect = selectedRect(state, cx)
   if (map.cellsOverlapRectangle(rect)) return false
 
-  let movedContent: Node[] = [], changes: ChangeSet.Spec[] = []
+  let movedContent: Node[] = [], changes: ChangeSet.Change[] = []
   for (let i = 1; i < cx.cells.length; i++) {
     let pos = cx.cells[i], node = map.getCell(pos)
     if (node.content.length && !(node.content[0].isPlot && !node.content[0].content.length))
@@ -270,7 +270,7 @@ export const splitCell: Command.Pure = ({state}) => {
   let colSpan = ColSpan.isInSet(node.marks), rowSpan = RowSpan.isInSet(node.marks)
   if (!colSpan && !rowSpan) return false
 
-  let changes: ChangeSet.Spec[] = [], rect = map.cellRect(pos), lastInsert = -1
+  let changes: ChangeSet.Change[] = [], rect = map.cellRect(pos), lastInsert = -1
   for (let row = rect.startRow, first = true; row < rect.endRow; row++) {
     let insertPos = lastInsert = map.cellInsertionPos(rect.endCol, row)
     let cell = state.schema.createAndFill(node.type.default!)

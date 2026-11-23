@@ -248,9 +248,9 @@ describe("parse.slice", () => {
     ist(parseSlice("<hr><p>A<br></p>"), slice([hr, p().tag, "A", br]), sliceEq)
   })
 
-  function isOpen(elt: Element): "start" | "end" | "start end" | null {
+  function isOpen(elt: Element): "start" | "end" | "start end" | "" {
     let start = elt.hasAttribute("open-start"), end = elt.hasAttribute("open-end")
-    return start ? (end ? "start end" : "start") : end ? "end" : null
+    return start ? (end ? "start end" : "start") : end ? "end" : ""
   }
 
   it("can query the DOM for open structure", () => {

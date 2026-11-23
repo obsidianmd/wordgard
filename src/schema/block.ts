@@ -326,8 +326,7 @@ export namespace horizontalRule {
     apply: (state, m) => {
       let changes = ChangeSet.create(state.doc, {
         from: m[0].from.pos, to: m[0].to.pos,
-        insert: [HorizontalRule],
-        fit: true
+        fit: [HorizontalRule]
       })
       let hr = changes.findInserted(t => t == HorizontalRule)
       if (hr == null) return null

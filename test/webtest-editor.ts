@@ -78,7 +78,7 @@ describe("Wordgard", () => {
 
   it("applies transaction appenders", () => {
     let wg = tempEditor(doc(p()), Transaction.appender.of((trs, state) => {
-      return state.doc.length >= 5 ? {changes: {from: 5, to: state.doc.length, fit: true}} : null
+      return state.doc.length >= 5 ? {changes: {from: 5, to: state.doc.length, fit: []}} : null
     }))
     wg.dispatch({changes: {from: 1, insert: [Leaf.text("more content")]}})
     ist(wg.state.doc, doc(p("more")), eq)

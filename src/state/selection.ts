@@ -182,11 +182,11 @@ export abstract class GardSelection {
     let changes: ChangeSet.Change[] = []
     for (let {from, to} of this.ranges) {
       if (from == this.from && to == this.to)
-        changes.push({from, to, insert: content as Slice | readonly Token[], fit: true})
+        changes.push({from, to, fit: content as Slice | readonly Token[]})
       else if (from != to)
         changes.push({from, to})
     }
-    return {correct: changes}
+    return changes
   }
 
   /// Find a normal selection at the start of the document or the

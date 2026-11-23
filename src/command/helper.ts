@@ -125,7 +125,7 @@ export function splitTextblock(state: GardState, splitListItem = true): Transact
       if (p == after) break
     }
   }
-  let changes: ChangeSet.Spec[] = [{
+  let changes: ChangeSet.Change[] = [{
     from: from.pos, to: to.pos,
     insert: tokens
   }]
@@ -137,7 +137,7 @@ export function splitTextblock(state: GardState, splitListItem = true): Transact
         insert: [schema.withMarksFrom(before.node.tag, deflt)]
       })
   }
-  let changeSet = ChangeSet.create(state.doc, {correct: changes, local: true})
+  let changeSet = ChangeSet.create(state.doc, changes)
   return {
     changes: changeSet,
     selection: GardSelection.cursor(changeSet.mapPos(to.pos, 1)),
@@ -152,10 +152,7 @@ export function deleteSelection(state: GardState): Transaction.Spec | false {
   let {ranges} = state.selection
   if (ranges.every(r => r.from == r.to)) return false
   return autoJoinBlocks(state, {
-    changes: {
-      correct: ranges.filter(r => r.from < r.to).map(r => ({from: r.from, to: r.to, fit: true})),
-      local: true
-    },
+    changes: ranges.filter(r => r.from < r.to).map(r => ({from: r.from, to: r.to, insert: []})),
     selection: (cx, changes) => state.selection instanceof GardSelection.Text
       ? GardSelection.near(cx, changes.mapPos(state.selection.head, -1), -1)
       : state.selection.map(changes, cx),
@@ -177,7 +174,7 @@ export function deleteEmptyPlot(state: GardState, dir: -1 | 1 = -1): Transaction
     if (parent.node.content.length > 1 || parent.node.type.canBeEmpty) break
   }
   return {
-    changes: {from: plot.before, to: plot.after, fit: true},
+    changes: {from: plot.before, to: plot.after, fit: []},
     selection: (cx, changes) => GardSelection.near(cx, changes.mapPos(state.selection.head), dir, dir),
     scrollIntoView: true,
     userEvent: dir < 0 ? "delete.backward" : "delete.forward"
@@ -215,7 +212,7 @@ export function joinBackward(state: GardState): Transaction.Spec | false {
       from: pos - before.length, to: pos - before.length + 1,
       insert: [schema.withMarksFrom(before.tag, target.tag)]
     })
-  let changeSet = ChangeSet.create(state.doc, changes)
+  let changeSet = ChangeSet.merge(state.doc, changes)
   return {
     changes: changeSet,
     selection: GardSelection.cursor(changeSet.mapPos(head.pos), -1),
@@ -281,7 +278,7 @@ export function joinForward(state: GardState): Transaction.Spec | false {
       insert: [schema.withMarksFrom(target.tag, after.tag)]
     })
   return {
-    changes,
+    changes: ChangeSet.merge(state.doc, changes),
     scrollIntoView: true,
     userEvent: "join.forward"
   }
@@ -432,11 +429,11 @@ export function selectedTextblocks(state: GardState) {
 
 /// Remove all content in `node` that is not allowed to appear in
 /// `type`.
-export function clearNonFitting(schema: Schema, node: Pos.Plot, type: Plot.Type): ChangeSet.Spec {
-  let changes: ChangeSet.Spec[] = []
+export function clearNonFitting(schema: Schema, node: Pos.Plot, type: Plot.Type): readonly ChangeSet.Change[] {
+  let changes: ChangeSet.Change[] = []
   for (let i = 0, pos = node.start; i < node.node.content.length; i++) {
     let child = node.node.content[i], end = pos + child.length
-    if (!schema.canContain(type, child.type)) changes.push({from: pos, to: end})
+    if (!schema.canContain(type, child.type)) changes.push({from: pos, to: end, fit: []})
     pos = end
   }
   return changes
@@ -468,8 +465,8 @@ export function findWrappable(from: Pos, to: Pos, wrapper: Plot.Tag) {
 /// responsible for verifying that this is actually a valid wrapping.
 /// It is recommended to use {@link findWrappable} for finding wrap
 /// positions in non-trivial situations.
-export function wrapBlockRange(range: {from: Pos, to: Pos}, wrapper: Plot.Tag) {
-  let changes: ChangeSet.Spec[] = [], parent = range.from.parent.node
+export function wrapBlockRange(range: {from: Pos, to: Pos}, wrapper: Plot.Tag): ChangeSet.Spec {
+  let changes: ChangeSet.Change[] = [], parent = range.from.parent.node
   for (let i = range.from.index, openWrappers = 0, pos = range.from.pos;; i++) {
     let tokens: Token[] = []
     for (let j = 0; j < openWrappers; j++) tokens.push(Plot.End)
@@ -539,7 +536,7 @@ export function findUnwrappable(schema: Schema, from: Pos, to: Pos, query?: Node
 /// Unwrap the given block node, or the node's children between `from`
 /// and `to`.
 export function doUnwrapBlock(block: Pos.Plot, from?: number, to?: number): ChangeSet.Spec {
-  let changes: ChangeSet.Spec[] = [], {schema} = block.doc
+  let changes: ChangeSet.Change[] = [], {schema} = block.doc
   let outer = block.parent!.node, wrapText = textblockChild(schema, outer.type)
 
   // The start of the gap we're currently moving over
@@ -606,7 +603,7 @@ export function doUnwrapBlock(block: Pos.Plot, from?: number, to?: number): Chan
             // If it doesn't fit directly but can be moved into a
             // different text block, do that
             replaceGap(pos + 1, [wrapText!])
-            changes.push(clearNonFitting(schema, Pos.Plot.create(parent, next as Plot, pos, index), wrapText!.type))
+            changes = changes.concat(clearNonFitting(schema, Pos.Plot.create(parent, next as Plot, pos, index), wrapText!.type))
           }
           pos += next.length
           index++
@@ -630,7 +627,7 @@ export function doUnwrapBlock(block: Pos.Plot, from?: number, to?: number): Chan
 /// Join two adjacent (only separated by first a sequence of block end
 /// tokens and then a sequence of block open tokens) block plots.
 export function joinBlocks(before: Pos.Plot, after: Pos.Plot): ChangeSet.Spec {
-  let changes: ChangeSet.Spec[] = [{from: before.end, to: after.start}]
+  let changes: ChangeSet.Change[] = [{from: before.end, to: after.start}]
   let dBefore = before.depth, dAfter = after.depth
   let tokensAfter: Token[] = [], posAfter = after.after, end = posAfter
   if (dBefore > dAfter) {
@@ -678,7 +675,7 @@ export function autoJoinBlocks(state: GardState, tr: Transaction.Spec): Transact
   if (!tr.changes) return tr
   let changes = ChangeSet.create(state.doc, tr.changes), doc = changes.apply(state.doc)
   if (changes.empty) return tr
-  let append: ChangeSet.Spec[] = []
+  let append: ChangeSet.Change[] = []
   let cursor = doc.resolve(0), check = (pos: number) => {
     cursor = cursor.advance(pos - cursor.pos)
     let before = cursor.nodeBefore, after = cursor.nodeAfter

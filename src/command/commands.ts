@@ -27,7 +27,7 @@ export const insertText: Command.Pure<{from: number, to: number, insert: string,
   let marks = (isSel && state.sel.activeMarks) || state.doc.resolve(from).marks(state.doc.resolve(to))
   return {
     changes: isSel ? selection.replaceWith(insert ? Leaf.text(insert, marks) : [])
-      : {from, to, insert: insert ? [Leaf.text(insert, marks)] : undefined, fit: true},
+      : {from, to, fit: insert ? [Leaf.text(insert, marks)] : []},
     scrollIntoView: true,
     selection: (cx, changes) => GardSelection.near(cx, changes.mapPos(to, 1), -1),
     userEvent
@@ -74,7 +74,7 @@ export const enter: Command.Pure = ({state}) => {
     if (!wrap) return false
     let content: Plot[] = []
     for (let i = wrap.length - 1; i >= 0; i--) content = [wrap[i].create(content)]
-    let changes = ChangeSet.create(state.doc, {from: from.pos, to: to.pos, insert: content, fit: true})
+    let changes = ChangeSet.create(state.doc, {from: from.pos, to: to.pos, fit: content})
     let placed = content.length ? changes.findInserted(t => t == content[0].tag) : null
     return {
       changes,
@@ -123,7 +123,7 @@ export const deleteToLineEnd: Command<"forward" | "backward"> = (wg, dir) => {
   let end = wg.moveToLineBoundary(selection, dir == "forward")
   if (!end || end.head == selection.head) return false
   return {
-    changes: {correct: dir == "forward" ? {from: selection.head, to: end.head} : {from: end.head, to: selection.head}},
+    changes: dir == "forward" ? {from: selection.head, to: end.head, fit: []} : {from: end.head, to: selection.head, fit: []},
     scrollIntoView: true,
     userEvent: "delete." + dir
   }
@@ -163,7 +163,7 @@ export const killToLineEnd: Command = wg => {
   let end = wg.moveToLineBoundary(selection, true)
   if (!end) return false
   if (end.head > selection.head) return {
-    changes: {correct: {from: selection.head, to: end.head}},
+    changes: {from: selection.head, to: end.head, fit: []},
     scrollIntoView: true,
     effects: killText(state, selection.head, end.head),
     userEvent: "delete.forward"
@@ -181,7 +181,7 @@ export const killToLineEnd: Command = wg => {
   }
   let next = state.sel.head.nodeAfter
   if (next) return {
-    changes: {correct: {from: selection.head, to: selection.head + next.length}},
+    changes: {from: selection.head, to: selection.head + next.length, fit: []},
     scrollIntoView: true,
     effects: killText(state, selection.head, selection.head + next.length),
     userEvent: "delete.forward"
@@ -213,7 +213,7 @@ export const deleteLine: Command = wg => {
   let start = wg.moveToLineBoundary(selection, false), end = wg.moveToLineBoundary(selection, true)
   if (!start || !end || start.head >= end.head) return false
   return {
-    changes: {correct: {from: start.head, to: end.head}},
+    changes: {from: start.head, to: end.head, fit: []},
     scrollIntoView: true,
     userEvent: "delete.line"
   }
@@ -240,11 +240,11 @@ export const transposeChars: Command.Pure = ({state}) => {
 /// tag.
 export const setTextblockType: Command.Pure<Plot.Tag> = ({state}, tag) => {
   if (state.readOnly) return false
-  let changes: ChangeSet.Spec[] = [], {schema} = state.doc
+  let changes: ChangeSet.Change[] = [], {schema} = state.doc
   for (let block of selectedTextblocks(state)) {
     if (!block.node.tag.eq(tag) && block.parent && schema.canContain(block.parent.node.type, tag.type)) {
       changes.push({from: block.before, to: block.before + 1, insert: [schema.withMarksFrom(block.node.tag, tag)]})
-      changes.push(clearNonFitting(schema, block, tag.type))
+      changes = changes.concat(clearNonFitting(schema, block, tag.type))
     }
   }
   if (!changes.length) return false
@@ -268,7 +268,7 @@ export const unwrapBlock: Command.Pure<Node.Query | null> = ({state}, query) => 
   }
   if (!targets.length) return false
   return autoJoinBlocks(state, {
-    changes,
+    changes: ChangeSet.merge(state.doc, changes),
     scrollIntoView: true,
     userEvent: "unwrap"
   })
@@ -286,7 +286,7 @@ export const wrapBlock: Command.Pure<Plot.Tag> = ({state}, wrapper) => {
     lastTo = range.to.pos
   }
   if (!changes.length) return false
-  return autoJoinBlocks(state, {changes, scrollIntoView: true, userEvent: "wrap"})
+  return autoJoinBlocks(state, {changes: ChangeSet.merge(state.doc, changes), scrollIntoView: true, userEvent: "wrap"})
 }
 
 /// If the selection is in a block of the given type, unwap it.
@@ -344,7 +344,7 @@ export const setAlignment: Command.Pure<null | "start" | "end" | "center" | "lef
   if (state.readOnly || !schema.has(Alignment)) return false
   if (align == "start") align = null
   if (align == "left" || align == "right") align = ltrAtCursor(state) == (align == "left") ? null : "end"
-  let changes: ChangeSet.Spec[] = []
+  let changes: ChangeSet.Change[] = []
   for (let block of selectedTextblocks(state)) {
     let cur = block.node.tag.mark(Alignment)
     if (cur != align && schema.markAllowed(Alignment, block.node.type))
@@ -364,7 +364,7 @@ export const setAlignment: Command.Pure<null | "start" | "end" | "center" | "lef
 export const setDirection: Command.Pure<null | "ltr" | "rtl" | "auto"> = ({state}, dir) => {
   let {schema} = state.doc
   if (state.readOnly || !schema.has(Direction)) return false
-  let changes: ChangeSet.Spec[] = []
+  let changes: ChangeSet.Change[] = []
   for (let block of selectedTextblocks(state)) {
     let cur = block.node.tag.mark(Direction)
     if (cur != dir && schema.markAllowed(Direction, block.node.type))
@@ -436,7 +436,7 @@ function addList(state: GardState, blocks: Pos.Plot[], listTag: Plot.Tag): Trans
     }
   }
   if (!plan.length) return false
-  let changes: ChangeSet.Spec[] = []
+  let changes: ChangeSet.Change[] = []
   for (let step of plan) {
     if ("wrap" in step) { // Wrap block in a list
       let {wrap, item} = step, prev, next
@@ -494,7 +494,7 @@ function removeList(state: GardState, blocks: Pos.Node[], listTag: Plot.Tag): Tr
     }
   }
   if (!plan.length) return false
-  let changes: ChangeSet.Spec[] = []
+  let changes: ChangeSet.Change[] = []
   for (let {item, rewrap} of plan) {
     let openFrom = item.before, openTo = item.start, open: Token[] = rewrap ? [rewrap] : []
     if (item.isFirst) openFrom--
