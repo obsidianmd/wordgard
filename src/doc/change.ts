@@ -816,16 +816,19 @@ function createChangeSet(doc: Plot.Doc, spec: readonly ChangeSet.Change[]): Chan
       floor = to
       if (fit) {
         let fitted = fitChange(doc, from, to, fit instanceof Slice ? fit : Slice.of(fit))
-        if (fitted.from < sectionPos) {
-          spilled.push(spec[i])
+        let and = (fitted as any).and // FIXME pick a better representation
+        if (fitted.from < sectionPos || i < spec.length - 1 && (and?.to ?? to) > spec[i + 1].from) {
+          spilled.push(fitted)
+          if (and) spilled.push(and)
           continue
         }
-        ;({insert, from, to} = fitted)
+        section(fitted.from, fitted.to, sliceLen(fitted.insert), fitted.insert)
+        if (and) section(and.from, and.to!, sliceLen(and.insert), and.insert)
         correct = true
-      } else if (!insert) {
-        insert = none
+      } else {
+        if (!insert) insert = []
+        section(from, to, sliceLen(insert), insert)
       }
-      section(from, to, sliceLen(insert), insert)
     }
   }
   if (sectionPos < doc.length) addSection(sections, data, doc.length - sectionPos, -1, null)
@@ -1357,50 +1360,22 @@ function leaveLevel(schema: Schema, stack: Level[], tokens: Token[]) {
   if (!stack.length) throw new Error("left top")
 }
 
-function findFitDepth(schema: Schema, from: Pos, firstType: Node.Type, context: readonly Plot.Tag[]) {
-  let preferredContext = -1
-  for (let i = 0; i < context.length; i++) {
-    let next = context[i]
-    if (next.type.defining) preferredContext = i
-    else if (!next.isTextblock) break
-  }
-
-  // Scan down the depth of the start position until we hit an
-  // isolating node or one that we're not at the start of. Try a fit
-  // of the first node in the content, or the preferred context type,
-  // in each.
-  let startPos = from.pos, startScore = 0, neutral = 2
-  scan: for (let parent = from.parent, depth = from.depth, start = from.pos;; parent = parent.parent, start--, depth--) {
-    if (!parent.node.type.neutral) neutral = 0
-    for (let i = -1, type; i < context.length; i++) {
-      if (i >= 0) type = context[i].type
-      else if (!firstType) continue
-      else type = firstType
-      if (schema.canContain(parent.node.type, type)) {
-        let score = neutral + (i == preferredContext ? 2 : 0)
-        if (score > startScore) {
-          startPos = start
-          startScore = score
-        }
-      }
-    }
-    if (!parent.parent || parent.index || parent.node.type.isolating) break
-  }
-  return startPos
-}
-
 function connectFitEnd(schema: Schema, to: Pos, stack: Level[]) {
   let toDepth = to.depth, toPos = to.pos
   let reconciled = 1, tokens: Token[] = []
   
   while (reconciled < stack.length) {
-    if (toDepth >= reconciled - 1) break
+    if (reconciled > toDepth) break
     let level = stack[reconciled]
     let target: Pos | Pos.Plot = to
-    for (let k = toDepth; k > reconciled - 1; k--) target = target.parent!
-    let continued = target.parent!.node
-    let canConnect = true
-    if (continued.type != level.type) {
+    for (let k = toDepth; k > reconciled; k--) target = target.parent!
+    let continued = target.parent!.node, canConnect: boolean | undefined
+    if (continued.type == level.type) {
+      canConnect = true
+    } else if (target.index == continued.content.length) {
+      canConnect = schema.sharesContent(continued.type, level.type)
+    } else {
+      canConnect = true
       for (let i = target.index; i < continued.content.length; i++)
         if (!schema.canContain(level.type, continued.content[i].type))
           canConnect = false
@@ -1408,6 +1383,7 @@ function connectFitEnd(schema: Schema, to: Pos, stack: Level[]) {
     if (!canConnect) break
     if (target.index < continued.content.length) // FIXME needed?
       stack[reconciled].needsContent = false
+    reconciled++
   }
   while (stack.length > reconciled) leaveLevel(schema, stack, tokens)
   for (let d = toDepth, parent = to.parent, extending = true; d > reconciled - 1; d--, parent = parent.parent!) {
@@ -1421,23 +1397,29 @@ function connectFitEnd(schema: Schema, to: Pos, stack: Level[]) {
   return {tokens, pos: toPos}
 }
 
-
 function fitChange(doc: Plot.Doc, fromPos: number, toPos: number, slice: Slice) {
   let from = doc.resolve(fromPos), to = doc.resolve(toPos)
   let {content, context} = stripCloseTokens(slice)
-  if (!content.length) return fitDeletion(from, to)
+  if (!content.length) return fitDeletion(from, to) // FIXME doesn't currently guarantee a proper fit
 
-  let {schema} = doc
-  let startPos = findFitDepth(schema, from, (content[0] as Node | Node.Tag).type, context)
+  let lastContent = content[content.length - 1], joinText = false
+  if (lastContent.tokenType != Token.Type.Close && lastContent.type.isInline &&
+      to.parent.node.type.isTextblock && to.index < to.parent.node.content.length) {
+    joinText = true
+  }
 
-  if (startPos != fromPos) from = doc.resolve(startPos)
+  let fitted = fitReplacement(doc, from, joinText ? doc.resolve(to.parent.end) : to, content, context)
+  if (fitted.from != from.pos) from = doc.resolve(fitted.from)
+  if (joinText) to = doc.resolve(to.parent.end)
+  else if (fitted.to != to.pos) to = doc.resolve(fitted.to)
+
   let stack: Level[] = []
   for (let {parent, index} = from;; {index, parent} = parent) {
     stack.unshift(new Level(parent.node.type, !parent.node.type.canBeEmpty && !index))
     if (!parent.parent) break
   }
 
-  // FIXME this needs more attention, possibly share code with the fitter
+  // FIXME this needs more attention, possibly share code with the change set fitter
 
   let tokens: Token[] = []
 
@@ -1447,6 +1429,9 @@ function fitChange(doc: Plot.Doc, fromPos: number, toPos: number, slice: Slice) 
     stack.push(new Level(tag.type, !tag.type.canBeEmpty))
   }
 
+  for (let i = 0; i < fitted.useContext; i++) enter(context[context.length - 1 - i])
+
+  let {schema} = doc
   let fit = (type: Node.Type, context: readonly Plot.Tag[]) => {
     let i = stack.length - 1
     if (schema.canContain(stack[i].type, type)) return true
@@ -1502,9 +1487,96 @@ function fitChange(doc: Plot.Doc, fromPos: number, toPos: number, slice: Slice) 
   // Reconcile the stack with the replacement end position
 
   let {tokens: closeTokens, pos: endPos} = connectFitEnd(schema, to, stack)
-  tokens = tokens.concat(closeTokens)
+  let close: ChangeSet.Change | null = null
+  if (joinText) {
+    close = {from: to.parent.end, to: endPos, insert: closeTokens}
+  } else {
+    tokens = tokens.concat(closeTokens)
+    toPos = endPos
+  }
 
-  return {from: startPos, to: endPos, insert: tokens.concat(closeTokens)}
+  return {from: from.pos, to: toPos, insert: tokens, and: close}
+}
+
+function endsIn(pos: Pos, parent: Pos.Plot) {
+  for (let cur = pos.parent, at = pos.pos;; at++) {
+    if (cur.start == parent.start) return at
+    if (cur.end != at) return null
+    let next = cur.parent
+    if (!next) return null
+    cur = next
+  }
+}
+
+function fitReplacement(doc: Plot.Doc, from: Pos, to: Pos, tokens: readonly Token[], context: readonly Plot.Tag[]) {
+  let preferredContext = -1
+  for (let i = 0; i < context.length; i++) {
+    let next = context[i]
+    if (next.type.defining) preferredContext = i
+    else if (!next.isTextblock) break
+  }
+  let firstType = null, closeCount = 0
+  // Find the number of nodes this slice closes, relative to its
+  // start depth.
+  for (let i = 0, opened = 0; i < tokens.length; i++) {
+    let tok = tokens[i]
+    if (tok.tokenType == Token.Type.Close) {
+      if (opened) opened--
+      else closeCount++
+    } else {
+      if (!i) firstType = tok.type
+      if (tok.tokenType == Token.Type.Open) opened++
+    }
+  }
+
+  // Scan over nodes either covered entirely, or covered from their
+  // start and closed by the slice, see if the slice or one of its
+  // contexts can be inserted instead of that node. If so, replace the
+  // node.
+  let found: {from: number, to: number, useContext: number} | undefined, foundCost = 1e8
+  let neutral = true
+  scan: for (let cxFrom = from.parent, start = from.pos; cxFrom.start == start; cxFrom = cxFrom.parent, start--) {
+    let toEnd = endsIn(to, cxFrom)
+    if (toEnd == null && !closeCount) break
+    if (!cxFrom.node.type.neutral) neutral = false
+    for (let i = -1, type; i < context.length; i++) {
+      if (i >= 0) type = context[i].type
+      else if (!firstType) continue
+      else type = firstType
+      if (doc.schema.canContain(cxFrom.node.type, type)) {
+        let cost = (neutral ? 0 : 2) + (i < preferredContext ? context.length - i : i - preferredContext) + (toEnd ? 0 : 1e7)
+        if (foundCost > cost) {
+          found = {from: start, to: toEnd ?? to.pos, useContext: i + 1}
+          foundCost = cost
+        }
+      }
+    }
+    if (isFitBarrier(cxFrom.node.type) || !cxFrom.parent) break
+  }
+  if (found) return found
+
+  // If the replacement range is an empty range at the start or end of
+  // a plot, see if moving it out of the plot improves the fit.
+  if (from.pos == to.pos && !from.inText) {
+    let cx: Pos.Plot = from.parent
+
+    for (let before = from.index ? -1 : from.pos, after = from.pos == from.parent.end ? from.pos : -1; before > -1 || after > -1;) {
+      for (let i = -1; i < context.length; i++) {
+        let type = i >= 0 ? context[i].type : firstType
+        if (!type) continue
+        if (doc.schema.canContain(cx.node.type, type)) {
+          let pos = before > -1 ? before : after
+          return {from: pos, to: pos, useContext: i + 1}
+        }
+      }
+      if (isFitBarrier(cx.node.type) || !cx.parent) break
+      before = before == cx.start ? before - 1 : -1
+      after = after == cx.end ? after + 1 : -1
+      cx = cx.parent
+    }
+  }
+
+  return {from: from.pos, to: to.pos, useContext: 0}
 }
 
 function fitDeletion(from: Pos, to: Pos) {

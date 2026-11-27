@@ -144,6 +144,7 @@ const generators: ((doc: Plot.Doc) => ChangeSet.Spec | null)[] = [
   // Mark some inline content
   doc => {
     let len = 2 + r(6), from = r(doc.length - len)
+    if (len > doc.length) return null
     return {from, to: from + len, add: !r(4) ? Comment.of([r(100)]) : !r(3) ? Emphasis : r(2) ? Strong : Link.of("/" + rWord())}
   },
   // Remove a mark from some textblock
