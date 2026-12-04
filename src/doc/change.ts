@@ -817,15 +817,13 @@ function createChangeSet(doc: Plot.Doc, spec: readonly ChangeSet.Change[]): Chan
       if (to == null) to = from
       if (fit) {
         let fitted = fitChange(doc, from, to, fit instanceof Slice ? fit : Slice.of(fit))
-        let and = (fitted as any).and // FIXME pick a better representation
-        if (fitted.from < sectionPos || i < spec.length - 1 && (and?.to ?? to) > spec[i + 1].from) {
-          spilled.push(fitted)
-          if (and) spilled.push(and)
+        if (fitted.some(({from, to}) => from < sectionPos || i < spec.length - 1 && to > spec[i + 1].from)) {
+          for (let ch of fitted) spilled.push(ch)
           continue
         }
-        section(fitted.from, fitted.to, sliceLen(fitted.insert), fitted.insert)
-        if (and) section(and.from, and.to!, sliceLen(and.insert), and.insert)
-        correct = true
+        for (let {from, to, insert} of fitted)
+          section(from, to, sliceLen(insert), insert)
+        if (spec.length > 1) correct = true
       } else {
         if (!insert) insert = []
         section(from, to, sliceLen(insert), insert)
@@ -985,6 +983,7 @@ const counter = {
 
 // Helper class to check and correct a change that may not produce a
 // valid document.
+// FIXME rename to ChangeCorrecter?
 class ChangeFitter implements Pos.Walker, SliceWalker {
   // The current new-document position
   pos = 0
@@ -1390,21 +1389,25 @@ function connectFitEnd(schema: Schema, to: Pos, stack: Level[]) {
     reconciled++
   }
   while (stack.length > reconciled) leaveLevel(schema, stack, tokens)
+  let opened = false
   for (let d = toDepth, parent = to.parent, extending = true; d > reconciled - 1; d--, parent = parent.parent!) {
     if (extending && to.isAtEnd(parent)) {
       toPos++
     } else {
       extending = false
       tokens.push(parent.node.tag)
+      opened = true
     }
   }
+  let top = stack[stack.length - 1]
+  if (!opened && top.needsContent) tokens.push(schema.createDefault(top.type))
   return {tokens, pos: toPos}
 }
 
 // FIXME if this is supposed to produce valid changes, it should also
 // check any further content of nodes it opens. And probably return an
 // array of changes.
-function fitChange(doc: Plot.Doc, fromPos: number, toPos: number, slice: Slice) {
+function fitChange(doc: Plot.Doc, fromPos: number, toPos: number, slice: Slice): {from: number, to: number, insert: readonly Token[]}[] {
   let from = doc.resolve(fromPos), to = doc.resolve(toPos)
   let {content, context} = slice
 
@@ -1487,18 +1490,13 @@ function fitChange(doc: Plot.Doc, fromPos: number, toPos: number, slice: Slice) 
   place(content, context)
 
   // Reconcile the stack with the replacement end position
-
   let {tokens: closeTokens, pos: endPos} = connectFitEnd(schema, to, stack)
-  let close: ChangeSet.Change | null = null
-  tokens = tokens.concat(closeTokens)
-  toPos = endPos
 
-  return {from: from.pos, to: toPos, insert: tokens, and: close}
+  return [{from: from.pos, to: endPos, insert: tokens.concat(closeTokens)}]
 }
 
 // Fit a change that spans across two textblocks, and should join them
 // together
-// FIXME check content validity
 function fitJoin(doc: Plot.Doc, from: Pos, to: Pos, slice: Slice) {
   let end = to.parent.end, {parent} = from, {content, context} = slice
   // Expand start out of parents that it is at the start of, if `to`
@@ -1508,10 +1506,11 @@ function fitJoin(doc: Plot.Doc, from: Pos, to: Pos, slice: Slice) {
     parent = parent.parent
   }
   let stack = Level.at({parent, index: 0}), expanded = parent != from.parent
+  let innerType = parent.node.type
   if (expanded) {
     let fit: readonly Plot.Tag[] | undefined | null
     for (let i = 0; i < context.length; i++) {
-      if (doc.schema.canContain(parent.node.type, context[i].type)) {
+      if (doc.schema.canContain(innerType, context[i].type)) {
         fit = context.slice(0, i + 1)
         break
       }
@@ -1520,10 +1519,19 @@ function fitJoin(doc: Plot.Doc, from: Pos, to: Pos, slice: Slice) {
     if (!fit) return null
     content = (fit.slice() as Token[]).reverse().concat(content)
     for (let i = fit.length - 1; i >= 0; i--) stack.push(new Level(fit[i].type, false))
+    innerType = fit[0].type
   }
+
+  if (slice.content.some(t => t.tokenType != Token.Type.Node || !doc.schema.canContain(innerType, t.type)))
+    return null
+  for (let i = to.index; i < to.parent.node.content.length; i++) {
+    if (!doc.schema.canContain(innerType, to.parent.node.content[i].type)) return null
+  }
+
   let connect = connectFitEnd(doc.schema, doc.resolve(end), stack)
-  return {from: expanded ? parent.start : from.pos, to: to.pos, insert: content,
-          and: connect.tokens.length || connect.pos != end ? {from: end, to: connect.pos, insert: connect.tokens} : undefined}
+  let result = [{from: expanded ? parent.start : from.pos, to: to.pos, insert: content}]
+  if (connect.tokens.length || connect.pos != end) result.push({from: end, to: connect.pos, insert: connect.tokens})
+  return result
 }
 
 function endsIn(pos: Pos, parent: Pos.Plot) {
