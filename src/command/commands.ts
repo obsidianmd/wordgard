@@ -43,7 +43,7 @@ export const insertText: Command.Pure<{from: number, to: number, insert: string,
 export const insertLineBreak: Command.Pure = ({state}) => {
   if (state.readOnly) return false
   let {doc, sel} = state
-  let brk = doc.schema.lineBreak, parent = sel.from.parent.node.type
+  let brk = doc.schema.lineBreak, parent = sel.from.parent.type
   let insertBreak = brk && doc.schema.canContain(parent, brk.type)
   if (!(insertBreak || parent.preserveWhitespace && sel.to.parent.start == sel.from.parent.start)) return false
   let insert = insertBreak ? brk!.withMarks(state.sel.activeMarks) : Leaf.text("\n", state.sel.activeMarks)
@@ -70,7 +70,7 @@ export const enter: Command.Pure = ({state}) => {
   // When not in an inline context, try to create new empty textblock
   if (!sel.head.parent.node.inlineContent || !sel.anchor.parent.node.inlineContent) {
     let {from, to} = sel
-    let wrap = doc.schema.findWrapping(from.parent.node.type, Leaf.Text)
+    let wrap = doc.schema.findWrapping(from.parent.type, Leaf.Text)
     if (!wrap) return false
     let content: Plot[] = []
     for (let i = wrap.length - 1; i >= 0; i--) content = [wrap[i].create(content)]
@@ -242,8 +242,8 @@ export const setTextblockType: Command.Pure<Plot.Tag> = ({state}, tag) => {
   if (state.readOnly) return false
   let changes: ChangeSet.Change[] = [], {schema} = state.doc
   for (let block of selectedTextblocks(state)) {
-    if (!block.node.tag.eq(tag) && block.parent && schema.canContain(block.parent.node.type, tag.type)) {
-      changes.push({from: block.before, to: block.before + 1, insert: [schema.withMarksFrom(block.node.tag, tag)]})
+    if (!block.tag.eq(tag) && block.parent && schema.canContain(block.parent.type, tag.type)) {
+      changes.push({from: block.before, to: block.before + 1, insert: [schema.withMarksFrom(block.tag, tag)]})
       changes = changes.concat(clearNonFitting(schema, block, tag.type))
     }
   }
@@ -346,8 +346,8 @@ export const setAlignment: Command.Pure<null | "start" | "end" | "center" | "lef
   if (align == "left" || align == "right") align = ltrAtCursor(state) == (align == "left") ? null : "end"
   let changes: ChangeSet.Change[] = []
   for (let block of selectedTextblocks(state)) {
-    let cur = block.node.tag.mark(Alignment)
-    if (cur != align && schema.markAllowed(Alignment, block.node.type))
+    let cur = block.tag.mark(Alignment)
+    if (cur != align && schema.markAllowed(Alignment, block.type))
       changes.push(align ? {from: block.before, add: Alignment.of(align)} : {from: block.before, remove: Alignment.of(cur!)})
   }
   if (!changes.length) return false
@@ -366,8 +366,8 @@ export const setDirection: Command.Pure<null | "ltr" | "rtl" | "auto"> = ({state
   if (state.readOnly || !schema.has(Direction)) return false
   let changes: ChangeSet.Change[] = []
   for (let block of selectedTextblocks(state)) {
-    let cur = block.node.tag.mark(Direction)
-    if (cur != dir && schema.markAllowed(Direction, block.node.type))
+    let cur = block.tag.mark(Direction)
+    if (cur != dir && schema.markAllowed(Direction, block.type))
       changes.push(dir ? {from: block.before, add: Direction.of(dir)} : {from: block.before, remove: Direction.of(cur!)})
   }
   if (!changes.length) return false
@@ -391,7 +391,7 @@ export const toggleList: Command.Pure<Plot.Tag> = ({state}, listTag) => {
 export const listIsActive = (listTag: Plot.Tag): (state: GardState) => boolean => state => {
   return selectedTextblocks(state).every(b => {
     let item = isListItem(b)
-    return item && item.parent!.node.type == listTag.type
+    return item && item.parent!.type == listTag.type
   })
 }
 
@@ -399,7 +399,7 @@ function isListItem(node: Pos.Node): Pos.Plot | null {
   for (let first = true;;) {
     let {parent} = node
     if (!parent) return null
-    if (parent.node.tag.type.hasRole(Node.Role.List)) return first ? node as Pos.Plot : null
+    if (parent.tag.type.hasRole(Node.Role.List)) return first ? node as Pos.Plot : null
     first = node.isFirst
     node = parent
   }
@@ -416,16 +416,16 @@ function addList(state: GardState, blocks: Pos.Plot[], listTag: Plot.Tag): Trans
   let lastItem = -1, {schema} = state.doc
   for (let block of blocks) {
     let item = isListItem(block), wrap
-    if (!item && block.parent && schema.canContain(block.parent.node.type, listTag.type) &&
-        ((wrap = schema.findWrapping(listTag.type, block.node.type)) && wrap.length == 1 ||
+    if (!item && block.parent && schema.canContain(block.parent.type, listTag.type) &&
+        ((wrap = schema.findWrapping(listTag.type, block.type)) && wrap.length == 1 ||
           (wrap = schema.findWrapping(listTag.type, Leaf.Text)) && wrap.length == 1)) {
       chAfter.add(block.before)
       chBefore.add(block.after)
       plan.push({wrap: block, item: wrap[0]})
       lastItem = block.before
-    } else if (item?.parent && item.parent.node.tag.type != listTag.type &&
-               schema.canContain(listTag.type, item.node.type) &&
-               item.parent.parent && schema.canContain(item.parent.parent.node.type, listTag.type) &&
+    } else if (item?.parent && item.parent.tag.type != listTag.type &&
+               schema.canContain(listTag.type, item.type) &&
+               item.parent.parent && schema.canContain(item.parent.parent.type, listTag.type) &&
                item.before != lastItem) {
       chAfter.add(item.before)
       chBefore.add(item.after)
@@ -483,10 +483,10 @@ function removeList(state: GardState, blocks: Pos.Node[], listTag: Plot.Tag): Tr
     let item = isListItem(block)
     if (!item) continue
     let list = item.parent!, parent = list.parent, rewrap: Node.Tag | null = null
-    if (parent && list.node.isPlot && list.node.type == listTag.type && item.before != lastItem &&
+    if (parent && list.node.isPlot && list.type == listTag.type && item.before != lastItem &&
         (item.node.isTextblock
-          ? (rewrap = schema.defaultContentPlot(parent.node.type)) && rewrap.isTextblock
-          : schema.canContain(parent.node.type, block.node.type))) {
+          ? (rewrap = schema.defaultContentPlot(parent.type)) && rewrap.isTextblock
+          : schema.canContain(parent.type, block.type))) {
       lastItem = item.before
       plan.push({item, rewrap: rewrap as Plot.Tag})
       chAfter.add(item.before)

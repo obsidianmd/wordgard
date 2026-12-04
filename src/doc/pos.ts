@@ -54,8 +54,8 @@ export class Pos {
   /// non-zero, return only the part of the text node that's after the
   /// position.
   get nodeAfter(): Node | null {
-    if (this.index == this.parent.node.content.length) return null
-    let node = this.parent.node.content[this.index]
+    if (this.index == this.parent.content.length) return null
+    let node = this.parent.content[this.index]
     return this.inText ? (node as Leaf<string>).sliceText(this.inText) : node
   }
 
@@ -63,8 +63,8 @@ export class Pos {
   /// non-zero, return only the part of the text node before the
   /// position.
   get nodeBefore(): Node | null {
-    if (this.inText) return (this.parent.node.content[this.index] as Leaf<string>).sliceText(0, this.inText)
-    return this.index ? this.parent.node.content[this.index - 1] : null
+    if (this.inText) return (this.parent.content[this.index] as Leaf<string>).sliceText(0, this.inText)
+    return this.index ? this.parent.content[this.index - 1] : null
   }
 
   /// Get the nearest parent that is a {@link Plot.isTextblock
@@ -103,7 +103,7 @@ export class Pos {
   isAtEnd(parent: Pos.Plot) {
     if (this.inText) return false
     for (let p: Pos.Plot | null = this.parent, index = this.index;; index = p.index + 1, p = p.parent) {
-      if (!p || index < p.node.content.length) return false
+      if (!p || index < p.content.length) return false
       if (p.pos == parent.pos) return true
     }
   }
@@ -115,7 +115,7 @@ export class Pos {
   /// `across` is given, the marks that would apply to content
   /// replacing the range between that `this` and `across`.
   marks(across?: Pos) {
-    if (this.inText && (!across || across.pos == this.pos)) return this.parent.node.content[this.index].tag.marks
+    if (this.inText && (!across || across.pos == this.pos)) return this.parent.content[this.index].tag.marks
     let [from, to] = !across ? [this, this] : across.pos > this.pos ? [this, across] : [across, this]
     if (!from.parent.node.inlineContent || !to.parent.node.inlineContent) return Mark.none
     let before = from.nodeBefore, after = to.nodeAfter
@@ -228,12 +228,17 @@ export namespace Pos {
     /// node in its parent.
     get isFirst() { return !this.parent || this.index == 0 }
     /// Returns true if this is a document node or the last node in its parent.
-    get isLast() { return !this.parent || this.index == this.parent.node.content.length - 1 }
+    get isLast() { return !this.parent || this.index == this.parent.content.length - 1 }
 
     /// The node before this one, if any.
-    get nextSibling(): _Node | null { return this.isLast ? null : this.parent!.node.content[this.index + 1] }
+    get nextSibling(): _Node | null { return this.isLast ? null : this.parent!.content[this.index + 1] }
     /// The node after this node, if any.
-    get previousSibling(): _Node | null { return this.isFirst ? null : this.parent!.node.content[this.index - 1] }
+    get previousSibling(): _Node | null { return this.isFirst ? null : this.parent!.content[this.index - 1] }
+
+    /// The tag of the target node.
+    get tag(): Node.Tag { return this.node.tag }
+    /// The type of the target node.
+    get type(): Node.Type { return this.node.type }
   }
 
   /// Subclass of {@link Pos.Node} that points at a plot node.
@@ -259,6 +264,12 @@ export namespace Pos {
 
     /// The position at end of this plot's content.
     get end() { return this.pos + 1 + this.node.contentLength }
+
+    get tag(): Plot.Tag { return this.node.tag }
+    get type(): Plot.Type { return this.node.type }
+
+    /// Get the content of this plot.
+    get content(): readonly _Node[] { return this.node.content }
   }
 }
 

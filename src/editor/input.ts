@@ -765,7 +765,7 @@ function inlineBoundNear(pos: Pos) {
   let {parent, index, inText} = pos
   if (inText || !parent.node.inlineContent) return false
   return (index ? parent.node.content[index - 1].isPlot : parent.node.isInline) ||
-    (index < parent.node.content.length ? parent.node.content[index].isPlot : parent.node.isInline)
+    (index < parent.content.length ? parent.content[index].isPlot : parent.node.isInline)
 }
 
 function inEditableDOM(wg: Wordgard, node: DOMNode | null) {

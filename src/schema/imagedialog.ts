@@ -15,8 +15,8 @@ const imageTypes: Node.Type[] = [Image, Figure, CaptionedFigure]
 export function activeImage(sel: GardSelection.Resolved) {
   if (sel.selection instanceof GardSelection.Node && imageTypes.includes(sel.selection.node.type))
     return sel.selection.node.tag
-  if (sel.head.parent.start == sel.anchor.parent.start && sel.head.parent.node.type == CaptionedFigure)
-    return sel.head.parent.node.tag
+  if (sel.head.parent.start == sel.anchor.parent.start && sel.head.parent.type == CaptionedFigure)
+    return sel.head.parent.tag
   return null
 }
 
@@ -145,7 +145,7 @@ function finishInsertImage(wg: Wordgard, form: HTMLFormElement | null) {
   let tag = type == "inline" ? Image.of(src, marks) : cap ? CaptionedFigure.of(src, marks) : Figure.of(src, marks)
 
   let change: ChangeSet.Change
-  if (sel.from.parent.node.type == CaptionedFigure && sel.to.parent.start == sel.from.parent.start) {
+  if (sel.from.parent.type == CaptionedFigure && sel.to.parent.start == sel.from.parent.start) {
     // Replacing a captioned figure
     change = {from: sel.from.parent.before, to: sel.from.parent.after, fit: [tag]}
   } else {

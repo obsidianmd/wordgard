@@ -12,9 +12,9 @@ export function liftEmptyBlock(state: GardState, splitListItem = true): Transact
   let sel = state.sel, block = sel.head.textblockParent
   if (!block || !sel.head.isAtStart(block) || !sel.head.isAtEnd(block)) return false
 
-  if (splitListItem && block.parent?.parent && block.index && block.parent.parent.node.type.hasRole(Node.Role.List))
+  if (splitListItem && block.parent?.parent && block.index && block.parent.parent.type.hasRole(Node.Role.List))
     return {
-      changes: {from: block.before, insert: [Plot.End, block.parent.node.tag]},
+      changes: {from: block.before, insert: [Plot.End, block.parent.tag]},
       scrollIntoView: true,
       userEvent: "split.list"
     }
@@ -34,7 +34,7 @@ function liftBlock(state: GardState, block: Pos.Plot): Transaction.Spec | false 
   let start = block.before, end = block.after, before: Token[] = [], after: Token[] = []
   for (let level = block.parent, index = block.index, atStart = true, atEnd = true, first = true;
        level; first = false, index = level.index, level = level.parent) {
-    if (!first && state.schema.canContain(level.node.type, block.node.type)) return {
+    if (!first && state.schema.canContain(level.type, block.type)) return {
       changes: [
         {from: start, to: block.before, insert: before},
         {from: block.after, to: end, insert: after}
@@ -42,13 +42,13 @@ function liftBlock(state: GardState, block: Pos.Plot): Transaction.Spec | false 
       scrollIntoView: true,
       userEvent: "unwrap"
     }
-    if (level.node.isInline || level.node.type.isolating) break
+    if (level.node.isInline || level.type.isolating) break
     if (index) atStart = false
     if (atStart) start--
     else before.push(Plot.End)
-    if (index < level.node.content.length - 1) atEnd = false
+    if (index < level.content.length - 1) atEnd = false
     if (atEnd) end++
-    else after.unshift(atStart ? level.node.tag : level.node.tag.split(false))
+    else after.unshift(atStart ? level.tag : level.tag.split(false))
   }
   return false
 }
@@ -63,20 +63,20 @@ function liftBlock(state: GardState, block: Pos.Plot): Transaction.Spec | false 
 /// empty line.
 export function enterInCode(state: GardState): Transaction.Spec | false {
   let {sel} = state, {head} = sel
-  if (!head.parent.node.inlineContent || !head.parent.node.type.preserveWhitespace ||
+  if (!head.parent.node.inlineContent || !head.parent.type.preserveWhitespace ||
       head.parent.start != sel.anchor.parent.start || !state.schema.lineBreak) return false
 
   // If on empty line after two line breaks, split or truncate the block
   if (sel.selection.empty && head.parent.parent && !head.inText && head.index > 1 &&
       head.nodeBefore!.type == state.schema.lineBreak.type &&
       (head.pos == head.parent.end || head.nodeAfter!.type == state.schema.lineBreak.type) &&
-      head.parent.node.content[head.index - 2].type == state.schema.lineBreak.type) {
-    let textblock = state.schema.defaultContentPlot(head.parent.parent.node.type)
+      head.parent.content[head.index - 2].type == state.schema.lineBreak.type) {
+    let textblock = state.schema.defaultContentPlot(head.parent.parent.type)
     if (textblock?.type.inlineContent) return {
       changes: {
         from: head.pos - 2, to: head.pos + 1,
         insert: head.pos == head.parent.end ? [Plot.End, textblock, Plot.End]
-          : [Plot.End, textblock, Plot.End, head.parent.node.tag]
+          : [Plot.End, textblock, Plot.End, head.parent.tag]
       },
       selection: GardSelection.cursor(head.pos, -1),
       scrollIntoView: true,
@@ -98,7 +98,7 @@ export function enterInCode(state: GardState): Transaction.Spec | false {
 export function splitTextblock(state: GardState, splitListItem = true): Transaction.Spec | false {
   let {from, to} = state.sel, {schema} = state.doc
   let block = from.textblockParent
-  if (!block || !block.parent || block.node.type.isolating) return false
+  if (!block || !block.parent || block.type.isolating) return false
   let {doc} = state, changeSet: ChangeSet | undefined
   if (to.pos > from.pos) {
     changeSet = ChangeSet.create(doc, {from: from.pos, to: to.pos, fit: []})
@@ -114,17 +114,17 @@ export function splitTextblock(state: GardState, splitListItem = true): Transact
     if (p == block) break
   }
 
-  if (splitListItem && !block.parent.node.type.hasRole(Node.Role.List) &&
-      block.isFirst && block.parent.parent?.node.type.hasRole(Node.Role.List))
-    tokens.push(Plot.End, block.parent.node.tag.split(false))
+  if (splitListItem && !block.parent.type.hasRole(Node.Role.List) &&
+      block.isFirst && block.parent.parent?.type.hasRole(Node.Role.List))
+    tokens.push(Plot.End, block.parent.tag.split(false))
 
   let atEnd = true, insert = tokens.length
   for (let p = from.parent, index = from.index;; index = p.index + 1, p = p.parent!) {
     if (index < p.node.content.length) atEnd = false
-    let tag = p.node.tag.split(atEnd), nextTag = atEnd && !p.node.type.spec.preserveOnSplitAtEnd ? null : tag
-    if (!nextTag || !schema.canContain(p.parent!.node.type, tag.type)) {
+    let tag = p.node.tag.split(atEnd), nextTag = atEnd && !p.type.spec.preserveOnSplitAtEnd ? null : tag
+    if (!nextTag || !schema.canContain(p.parent!.type, tag.type)) {
       if (!atEnd) return false
-      let defaultType = schema.defaultContentPlot(p.parent!.node.type)
+      let defaultType = schema.defaultContentPlot(p.parent!.type)
       if (defaultType) tag = schema.withMarksFrom(tag, defaultType)
       else return false
     }
@@ -134,11 +134,11 @@ export function splitTextblock(state: GardState, splitListItem = true): Transact
 
   let changes: ChangeSet.Change[] = [{from: from.pos, insert: tokens}]
   if (from.isAtStart(block)) {
-    let deflt = schema.defaultContentPlot(block.parent.node.type)
-    if (deflt && !deflt.eq(block.node.tag))
+    let deflt = schema.defaultContentPlot(block.parent.type)
+    if (deflt && !deflt.eq(block.tag))
       changes.unshift({
         from: block.before, to: block.start,
-        insert: [schema.withMarksFrom(block.node.tag, deflt)]
+        insert: [schema.withMarksFrom(block.tag, deflt)]
       })
   }
   let add = ChangeSet.create(doc, changes)
@@ -157,7 +157,7 @@ export function deleteSelection(state: GardState): Transaction.Spec | false {
   let {ranges} = state.selection
   if (ranges.every(r => r.from == r.to)) return false
   return autoJoinBlocks(state, {
-    changes: ranges.filter(r => r.from < r.to).map(r => ({from: r.from, to: r.to, insert: []})),
+    changes: ranges.filter(r => r.from < r.to).map(r => ({from: r.from, to: r.to})),
     selection: (cx, changes) => state.selection instanceof GardSelection.Text
       ? GardSelection.near(cx, changes.mapPos(state.selection.head, -1), -1)
       : state.selection.map(changes, cx),
@@ -175,8 +175,8 @@ export function deleteEmptyPlot(state: GardState, dir: -1 | 1 = -1): Transaction
   if (!plot.parent || plot.start < plot.end) return false
   // Check whether the deletion can be done without violating schema constraints
   for (let parent: Pos.Plot | null = plot.parent;; parent = parent.parent) {
-    if (!parent || parent.node.type.isolating) return false
-    if (parent.node.content.length > 1 || parent.node.type.canBeEmpty) break
+    if (!parent || parent.type.isolating) return false
+    if (parent.content.length > 1 || parent.type.canBeEmpty) break
   }
   return {
     changes: {from: plot.before, to: plot.after, fit: []},
@@ -191,12 +191,12 @@ export function deleteEmptyPlot(state: GardState, dir: -1 | 1 = -1): Transaction
 export function joinBackward(state: GardState): Transaction.Spec | false {
   if (!state.selection.isCursor) return false
   let {head} = state.sel, block = head.textblockParent
-  if (!block || !head.isAtStart(block) || block.node.type.isolating) return false
+  if (!block || !head.isAtStart(block) || block.type.isolating) return false
   let scan = block, target = scan.node
   while (!scan.index) {
     if (!scan.parent) return false
     scan = scan.parent
-    if (scan.node.type.isolating || !scan.node.isBlock) return false
+    if (scan.type.isolating || !scan.node.isBlock) return false
   }
   let before = scan.previousSibling!, parent = scan.parent!.node, pos = scan.start - 1
   while (before.isLeaf || !before.isTextblock) {
@@ -235,9 +235,9 @@ export function joinListItems(state: GardState): Transaction.Spec | false {
   for (let scan = head.parent;;) {
     let next = scan.parent
     if (!next) return false
-    if (scan.node.isBlock && next.node.type.hasRole(Node.Role.List)) {
+    if (scan.node.isBlock && next.type.hasRole(Node.Role.List)) {
       const prev = scan.previousSibling
-      if (!prev || !prev.isLeaf && scan.node.content.some(ch => !state.schema.canContain(prev.type, ch.type))) return false
+      if (!prev || !prev.isLeaf && scan.content.some(ch => !state.schema.canContain(prev.type, ch.type))) return false
       return {
         changes: {from: scan.before - 1, to: scan.before + 1},
         userEvent: "join.backward.list",
@@ -255,13 +255,13 @@ export function joinListItems(state: GardState): Transaction.Spec | false {
 export function joinForward(state: GardState): Transaction.Spec | false {
   if (!state.selection.isCursor) return false
   let {head} = state.sel, block = head.textblockParent
-  if (!block || !head.isAtEnd(block) || block.node.type.isolating) return false
+  if (!block || !head.isAtEnd(block) || block.type.isolating) return false
   let scan = block, target = scan.node
   for (;;) {
     if (!scan.parent) return false
-    if (scan.index < scan.parent.node.content.length - 1) break
+    if (scan.index < scan.parent.content.length - 1) break
     scan = scan.parent
-    if (scan.node.type.isolating || !scan.node.isBlock) return false
+    if (scan.type.isolating || !scan.node.isBlock) return false
   }
   let after = scan.nextSibling!, parent = scan.parent.node, pos = scan.after
   while (after.isLeaf || !after.isTextblock) {
@@ -297,13 +297,13 @@ export function deleteBackward(state: GardState, word = false): Transaction.Spec
   let sel = state.sel
   let {parent: scan, index, pos} = sel.head
   if (!sel.head.inText) while (!index) {
-    if (scan.node.type.isolating || !scan.parent || (!scan.node.contentLength && scan.node.isInline))
+    if (scan.type.isolating || !scan.parent || (!scan.node.contentLength && scan.node.isInline))
       return false
     index = scan.index
     scan = scan.parent
     pos--
   }
-  let next = sel.head.inText ? sel.head.nodeBefore! : scan.node.content[--index]
+  let next = sel.head.inText ? sel.head.nodeBefore! : scan.content[--index]
   for (;;) {
     if (next.isPlot && next.type.isolating) return false
     if (next.isLeaf || state.isAtom(next.type) || !next.content.length) break
@@ -325,7 +325,7 @@ export function deleteBackward(state: GardState, word = false): Transaction.Spec
         i--; size++
         if (i == 0) {
           if (!index) break
-          next = scan.node.content[--index]
+          next = scan.content[--index]
           if (!next.is(Leaf.Text)) break
           i = next.param.length
         }
@@ -342,7 +342,7 @@ export function deleteBackward(state: GardState, word = false): Transaction.Spec
   // Delete the next node, plus, if it's a block, all parents that contain only it.
   let from = pos - next.length, to = pos
   let parent: Pos.Plot | null = state.doc.resolve(pos).parent
-  if (next.isBlock) while (parent && parent.node.isBlock && parent.node.content.length == 1) {
+  if (next.isBlock) while (parent && parent.node.isBlock && parent.content.length == 1) {
     if (!parent.parent) return false
     parent = parent.parent
     from--; to++
@@ -361,13 +361,13 @@ export function deleteForward(state: GardState, word = false): Transaction.Spec 
 
   let sel = state.sel
   let {parent: scan, index, pos} = sel.head
-  if (!sel.head.inText) while (index == scan.node.content.length) {
-    if (scan.node.type.isolating || !scan.parent || (!scan.node.contentLength && scan.node.isInline)) return false
+  if (!sel.head.inText) while (index == scan.content.length) {
+    if (scan.type.isolating || !scan.parent || (!scan.node.contentLength && scan.node.isInline)) return false
     index = scan.index + 1
     scan = scan.parent
     pos++
   }
-  let next = sel.head.inText ? sel.head.nodeAfter! : scan.node.content[index]
+  let next = sel.head.inText ? sel.head.nodeAfter! : scan.content[index]
   for (;;) {
     if (next.isPlot && next.type.isolating) return false
     if (next.isLeaf || state.isAtom(next.type) || !next.content.length) break
@@ -388,8 +388,8 @@ export function deleteForward(state: GardState, word = false): Transaction.Spec 
         }
         i++; size++
         if (i == next.param.length) {
-          if (index == scan.node.content.length - 1) break
-          next = scan.node.content[++index]
+          if (index == scan.content.length - 1) break
+          next = scan.content[++index]
           if (!next.is(Leaf.Text)) break
           i = 0
         }
@@ -406,7 +406,7 @@ export function deleteForward(state: GardState, word = false): Transaction.Spec 
   // Delete the node ahead, plus all parents that it completely fills
   let from = pos, to = pos + next.length
   let parent: Pos.Plot | null = state.doc.resolve(pos).parent
-  if (next.isBlock) while (parent && parent.node.isBlock && parent.node.content.length == 1) {
+  if (next.isBlock) while (parent && parent.node.isBlock && parent.content.length == 1) {
     if (!parent.parent) return false
     parent = parent.parent
     from--; to++
@@ -436,8 +436,8 @@ export function selectedTextblocks(state: GardState) {
 /// `type`.
 export function clearNonFitting(schema: Schema, node: Pos.Plot, type: Plot.Type): readonly ChangeSet.Change[] {
   let changes: ChangeSet.Change[] = []
-  for (let i = 0, pos = node.start; i < node.node.content.length; i++) {
-    let child = node.node.content[i], end = pos + child.length
+  for (let i = 0, pos = node.start; i < node.content.length; i++) {
+    let child = node.content[i], end = pos + child.length
     if (!schema.canContain(type, child.type)) changes.push({from: pos, to: end, fit: []})
     pos = end
   }
@@ -454,12 +454,12 @@ export function findWrappable(from: Pos, to: Pos, wrapper: Plot.Tag) {
   while (dTo > dFrom) { pTo = pTo.parent!; dTo-- }
   let {schema} = from.doc
   for (;;) {
-    if (!pFrom.parent || pFrom.node.type.isolating) return null
-    if (pFrom.parent.start == pTo.parent!.start && schema.canContain(pFrom.parent.node.type, wrapper.type)) break
+    if (!pFrom.parent || pFrom.type.isolating) return null
+    if (pFrom.parent.start == pTo.parent!.start && schema.canContain(pFrom.parent.type, wrapper.type)) break
     pFrom = pFrom.parent; pTo = pTo.parent!
   }
   for (let i = pFrom.index; i < pTo.index + 1; i++) {
-    let ch = pFrom.parent.node.content[i]
+    let ch = pFrom.parent.content[i]
     if (!schema.findWrapping(wrapper.type, ch.type)) return null
   }
   return {from: Pos.create(pFrom.parent, pFrom.before, pFrom.index, 0),
@@ -504,7 +504,7 @@ function textblockChild(schema: Schema, type: Plot.Type) {
 export function findUnwrappable(schema: Schema, from: Pos, to: Pos, query?: Node.Query) {
   let dFrom = from.depth, dTo = to.depth
   let fromStart = from.parent.node.inlineContent ? from.parent.start : from.pos
-  let fromTextblock = from.textblockParent?.node.type
+  let fromTextblock = from.textblockParent?.type
   let toEnd = to.parent.node.inlineContent ? to.parent.end : to.pos
   let innerCandidates: Pos.Plot[] = []
   let outerCandidates: Pos.Plot[] = []
@@ -559,7 +559,7 @@ export function doUnwrapBlock(block: Pos.Plot, from?: number, to?: number): Chan
   // Scan through the block
   let parent = block, index = 0, pos = block.start
   for (;;) {
-    if (index == parent.node.content.length) {
+    if (index == parent.content.length) {
       if (parent == block) { // End of entire block, delete closing tokens
         let tokens: Token[] = []
         // If parent becomes empty, put in a default replacement block
@@ -579,7 +579,7 @@ export function doUnwrapBlock(block: Pos.Plot, from?: number, to?: number): Chan
         parent = parent.parent!
       }
     } else {
-      let next = parent.node.content[index]
+      let next = parent.content[index]
       // Can be lifted
       if (schema.canContain(outer.type, next.type) || wrapText && next.isPlot && next.inlineContent) {
         if (from != null && pos + next.length <= from) { // Before from
@@ -595,7 +595,7 @@ export function doUnwrapBlock(block: Pos.Plot, from?: number, to?: number): Chan
           for (let cx = parent, i = tokens.length, atStart = !index;; cx = cx.parent!) {
             if (cx.index > 0) atStart = false
             if (atStart) upto--
-            else tokens.splice(i, 0, cx.node.tag.split(false))
+            else tokens.splice(i, 0, cx.tag.split(false))
             if (cx == block) break
           }
           replaceGap(upto, tokens)
@@ -638,7 +638,7 @@ export function joinBlocks(before: Pos.Plot, after: Pos.Plot): ChangeSet.Spec {
   if (dBefore > dAfter) {
     let extraContext: Plot.Tag[] = []
     for (let i = dBefore - dAfter, level = before.parent!; i > 0; i--, level = level.parent!)
-      extraContext.push(level.node.tag)
+      extraContext.push(level.tag)
     let nodeAfter = after.nextSibling
     for (let i = dBefore - dAfter - 1, joining = true; i >= 0; i--) {
       let context = extraContext[i]
@@ -652,7 +652,7 @@ export function joinBlocks(before: Pos.Plot, after: Pos.Plot): ChangeSet.Spec {
     for (let i = dAfter - dBefore, level = after, atEnd = true; i > 0; i--, level = level.parent!) {
       if (level.nextSibling) atEnd = false
       if (atEnd) end++
-      else tokensAfter.unshift(level.parent!.node.tag)
+      else tokensAfter.unshift(level.parent!.tag)
     }
   }
   if (tokensAfter.length || end > posAfter)

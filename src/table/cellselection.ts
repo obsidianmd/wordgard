@@ -142,9 +142,9 @@ export class CellSelection extends GardSelection {
         added.add(cell)
         rowContent.push(map.getCell(cell))
       }
-      rows.push((table.node.content[row] as Plot).tag.create(rowContent))
+      rows.push((table.content[row] as Plot).tag.create(rowContent))
     }
-    return Slice.of(rows, [table.node.tag])
+    return Slice.of(rows, [table.tag])
   }
 
   eq(other: GardSelection) {
@@ -202,8 +202,8 @@ export class CellSelection extends GardSelection {
     let {from, to} = sel, modified = false
     for (let parent: Pos.Plot | null = doc.resolve(from).parent, cell: Pos.Plot | null = null;
          parent; parent = parent.parent) {
-      if (doc.schema.matchNode(parent.node.type, Node.Group.TableCell)) cell = parent
-      if (parent.node.type == Table.type) {
+      if (doc.schema.matchNode(parent.type, Node.Group.TableCell)) cell = parent
+      if (parent.type == Table.type) {
         if (to > parent.end) {
           // Move out of a partially covered table
           from = parent.before
@@ -220,7 +220,7 @@ export class CellSelection extends GardSelection {
       }
     }
     for (let parent: Pos.Plot | null = doc.resolve(sel.to).parent; parent; parent = parent.parent) {
-      if (parent.node.type == Table.type && from < parent.start) {
+      if (parent.type == Table.type && from < parent.start) {
         to = parent.after
         modified = true
       }

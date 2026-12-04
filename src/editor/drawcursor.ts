@@ -139,7 +139,7 @@ function getCursorInfo(wg: Wordgard, plugin: CursorLayer, cont: (info: CursorInf
 
   let finish = (style: CursorStyle, vertRect?: DOMRect) => {
     if (style && style.height != null && (!plugin.cached || plugin.cached.style != style))
-      plugin.cached = {style, marks, parent: sel.head.parent.node.tag}
+      plugin.cached = {style, marks, parent: sel.head.parent.tag}
     let height = style.height ?? rect.height
     let bot = rect.bottom
     if (vertRect && vertOverlap(vertRect, rect)) {
@@ -169,7 +169,7 @@ function getCursorInfo(wg: Wordgard, plugin: CursorLayer, cont: (info: CursorInf
 
   // See if a sibling node has the same set of marks, read style from that
   let pos = sel.head.parent.start, foundRect: DOMRect | undefined, foundNode: Text | undefined
-  scan: for (let sibling of sel.head.parent.node.content) {
+  scan: for (let sibling of sel.head.parent.content) {
     if (sibling.isText && Mark.sameSet(sibling.marks, marks)) {
       let {tile} = wg.docTile.resolve(pos, 1)
       if (tile instanceof TextTile) {
@@ -191,7 +191,7 @@ function getCursorInfo(wg: Wordgard, plugin: CursorLayer, cont: (info: CursorInf
   }
 
   // Check cache
-  if (plugin.cached && Mark.sameSet(plugin.cached.marks, marks) && plugin.cached.parent.eq(sel.head.parent.node.tag))
+  if (plugin.cached && Mark.sameSet(plugin.cached.marks, marks) && plugin.cached.parent.eq(sel.head.parent.tag))
     return finish(plugin.cached.style)
 
   // Create a temporary node to measure

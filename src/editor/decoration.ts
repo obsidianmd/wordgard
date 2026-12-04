@@ -930,7 +930,7 @@ export class DecoIterator {
     let pos = this.pos.advance(from - this.pos.pos), started = inclusiveStart
     let atomParent: Pos.Plot | undefined
     for (let p: Pos.Plot | null = pos.parent; p; p = p.parent)
-      if (!p.node.isDoc && (this.state.isAtom(p.node.type) || this.hasAtomShape(p.before))) atomParent = p
+      if (!p.node.isDoc && (this.state.isAtom(p.type) || this.hasAtomShape(p.before))) atomParent = p
 
     // Track points that may apply to the node at the start of the next range
     let pendingDeco: Decoration.Point[] = [], pendingPos = -1
@@ -973,7 +973,7 @@ export class DecoIterator {
     if (inclusiveStart && !atomParent) {
       let before = pos.nodeBefore
       if (before) this.widgets(before.tag, WidgetPlace.After, walker)
-      else this.widgets(pos.parent.node.tag, WidgetPlace.Start, walker)
+      else this.widgets(pos.parent.tag, WidgetPlace.Start, walker)
     }
 
     for (; !iter.next().done;) {
@@ -982,7 +982,7 @@ export class DecoIterator {
         walker.nodePart(atomParent.node, end - pos.pos, done)
         pos = pos.advance(end - pos.pos)
         if (done) {
-          this.widgets(atomParent.node.tag, WidgetPlace.After, walker)
+          this.widgets(atomParent.tag, WidgetPlace.After, walker)
           atomParent = undefined
         }
         while (iter.point && iter.from < end) iter.next()
@@ -1015,7 +1015,7 @@ export class DecoIterator {
     } else {
       let after = pos.nodeAfter
       if (after) this.widgets(after!.tag, WidgetPlace.Before, walker)
-      else this.widgets(pos.parent.node.tag, WidgetPlace.End, walker)
+      else this.widgets(pos.parent.tag, WidgetPlace.End, walker)
     }
     this.pos = pos
   }

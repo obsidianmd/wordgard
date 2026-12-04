@@ -25,9 +25,9 @@ function scanChanges(changes: ChangeSet, doc: Plot.Doc, corrections: readonly Co
     enterPlot: checkMarks,
     skip(node: Node, pos: number, parent: Pos.Plot, index: number) {
       // Back up to the start of the node
-      if (node.isText && !parent.node.content.includes(node)) {
+      if (node.isText && !parent.content.includes(node)) {
         for (let off = parent.start, i = 0;; i++) {
-          let next = parent.node.content[i], end = off + next.length
+          let next = parent.content[i], end = off + next.length
           if (end > pos) {
             node = next
             pos = off
@@ -71,11 +71,11 @@ function scanChanges(changes: ChangeSet, doc: Plot.Doc, corrections: readonly Co
         queried.add(parent.start - 1)
         if (checkChildList) {
           for (let correction of childList)
-            if (schema.matchNode(parent.node.type, correction.query)) plan.push({node: parent, correction})
+            if (schema.matchNode(parent.type, correction.query)) plan.push({node: parent, correction})
           if (start >= parent.start && end <= parent.end) checkChildList = false
         }
         for (let correction of content)
-          if (schema.matchNode(parent.node.type, correction.query)) plan.push({node: parent, correction})
+          if (schema.matchNode(parent.type, correction.query)) plan.push({node: parent, correction})
         if (!parent.parent || !content.length && !checkChildList) break
         parent = parent.parent
       }

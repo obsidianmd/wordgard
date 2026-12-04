@@ -79,7 +79,7 @@ function isOpen(elt: Element) {
 
 export function readClipboard(state: GardState, html: string, text: string, targetContext: Pos, plain: boolean): Slice | null {
   let slice: Slice
-  if (text && (targetContext.parent.node.type.hasRole(Node.Role.Code) || !html || plain)) {
+  if (text && (targetContext.parent.type.hasRole(Node.Role.Code) || !html || plain)) {
     for (let filter of state.facet(clipboardInputTextFilter)) text = filter(text, state)
     slice = readClipboardText(state, text, targetContext, plain)
   } else if (!html) {
@@ -106,11 +106,11 @@ function readClipboardText(state: GardState, text: string, context: Pos, plain: 
   }
 
   let marks = plain ? [] : context.marks()
-  if (context.parent.node.type.hasRole(Node.Role.Code)) return Slice.of([Leaf.text(text.replace(/\r?\n|\r/g, "\n"), marks)])
+  if (context.parent.type.hasRole(Node.Role.Code)) return Slice.of([Leaf.text(text.replace(/\r?\n|\r/g, "\n"), marks)])
   let lines = text.split(/(?:\r\n?|\n)+/)
   let content: Token[] = lines[0] ? [Leaf.text(lines[0], marks)] : []
   if (lines.length == 1) return Slice.of(content)
-  let parent = (context.parent.node.inlineContent ? context.parent.parent || context.parent : context.parent).node.tag
+  let parent = (context.parent.node.inlineContent ? context.parent.parent || context.parent : context.parent).tag
   let wrapping = state.schema.findWrapping(parent.type, Leaf.Text)
   if (!wrapping || !wrapping.length) return Slice.of([Leaf.text(text.replace(/\r?\n|\r/g, " "), marks)])
   let wrapper = wrapping[wrapping.length - 1]
