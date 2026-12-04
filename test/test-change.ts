@@ -264,6 +264,18 @@ describe("ChangeSet", () => {
           doc(h1("!")), eq)
     })
 
+    it("doesn't leak increased depth after a fit", () => {
+      let d = doc(p("a"), p("b"))
+      ist(ChangeSet.create(d, {from: 3, fit: Slice.get(doc(blockquote(p("c"))), 0, 4)}).apply(d),
+          doc(p("a"), blockquote(p("c")), p("b")), eq)
+    })
+
+    it("doesn't leak decreased depth after a fit", () => {
+      let d = doc(ul(li(p("a")), li(p("b"))))
+      ist(ChangeSet.create(d, {from: 5, fit: Slice.get(doc(ul(li(p())), p("c")), 3, 9)}).apply(d),
+          doc(ul(li(p("a"))), p("c"), ul(li(p("b")))), eq)
+    })
+
     it("properly closes fitted nodes", () => {
       let d = doc(p("a"), p("b"))
       let src = doc(ul(li(p("c"))))
