@@ -238,10 +238,16 @@ describe("ChangeSet", () => {
     })
 
     it("expands replacements to use defining context", () => {
-      let d = doc(p("..."))
+      let d = doc(p())
       let src = doc(ul(li(p("one")), li(p("two"))))
       ist(ChangeSet.create(d, {from: 1, fit: Slice.get(src, 3, 13)}).apply(d),
-          doc(ul(li(p("one")), li(p("two...")))), eq)
+          doc(ul(li(p("one")), li(p("two")))), eq)
+    })
+
+    it("can join textblocks from different height", () => {
+      let d = doc(p("ab"), blockquote(h1("cd")))
+      ist(ChangeSet.create(d, {from: 2, to: 7, fit: toks("x")}).apply(d),
+          doc(p("axd")), eq)
     })
 
     it("doesn't expand when not covering or closing the entire node", () => {

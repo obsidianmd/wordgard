@@ -1,4 +1,4 @@
-import {Plot, Node} from "./node"
+import {Plot, Node, Leaf} from "./node"
 import {Mark, subtractSet, addSet} from "./mark"
 import {Schema} from "./schema"
 import {Slice, SliceWalker, Token} from "./slice"
@@ -753,6 +753,7 @@ function sliceLen(tokens: readonly Token[]) {
   return tokens.reduce((l, e) => l + (e.tokenType == Token.Type.Node ? e.length : 1), 0)
 }
 
+// FIXME this is still too fuzzy and confusing
 function createChangeSet(doc: Plot.Doc, spec: readonly ChangeSet.Change[]): ChangeSet {
   let sections: number[] = [], data: SectionData[] = [], sectionPos = 0
   let section = (from: number, to: number, ins: number, d: SectionData) => {
@@ -769,9 +770,10 @@ function createChangeSet(doc: Plot.Doc, spec: readonly ChangeSet.Change[]): Chan
     if (Array.isArray(test) || test.correct || test instanceof ChangeSet || test.insert instanceof Slice ||
         test.fit === true || test.fit && test.insert)
       throw new Error("Passing a pre-0.8.0-type change spec to ChangeSet.create")
-    let {from, to, insert, fit, add, remove} = spec[i], mark = add || remove
-    if (mark) {
+    let {from, to, insert, fit, add, remove} = spec[i]
+    if (add || remove) {
       if (to == null) to = from + 1
+      if (insert || fit) throw new Error("A change cannot both change marks and replace content")
       if (from < floor) throw new Error("Change specs not sorted")
       if (from < sectionPos) {
         spilled.push(spec[i])
@@ -792,8 +794,8 @@ function createChangeSet(doc: Plot.Doc, spec: readonly ChangeSet.Change[]): Chan
             }
             return true
           })
-        }
-        if (remove) {
+          if (remove) spilled.push({from, to, remove})
+        } else if (remove) {
           markableSections(doc, from, to, remove.type.spanning, (node, from, to) => {
             if (remove.type.set) {
               let has = remove.type.isInSet(node.tag.marks)
@@ -813,7 +815,6 @@ function createChangeSet(doc: Plot.Doc, spec: readonly ChangeSet.Change[]): Chan
     } else {
       if (from < sectionPos) throw new Error("Change specs not sorted")
       if (to == null) to = from
-      floor = to
       if (fit) {
         let fitted = fitChange(doc, from, to, fit instanceof Slice ? fit : Slice.of(fit))
         let and = (fitted as any).and // FIXME pick a better representation
@@ -829,6 +830,7 @@ function createChangeSet(doc: Plot.Doc, spec: readonly ChangeSet.Change[]): Chan
         if (!insert) insert = []
         section(from, to, sliceLen(insert), insert)
       }
+      floor = to
     }
   }
   if (sectionPos < doc.length) addSection(sections, data, doc.length - sectionPos, -1, null)
@@ -1338,17 +1340,19 @@ function isFitBarrier(plot: Plot.Type) {
   return plot.isolating || plot.isInline
 }
 
-function stripCloseTokens(slice: Slice) {
-  let n = 0
-  while (n < slice.content.length && slice.content[n] == Token.End) n++
-  return n == slice.content.length ? Slice.empty : n ? Slice.of(slice.content.slice(n), slice.context.slice(n)) : slice
-}
-
 class Level { // FIXME name
   constructor(
     readonly type: Plot.Type,
     public needsContent: boolean
   ) {}
+
+  static at(pos: {parent: Pos.Plot, index: number}) {
+    let stack: Level[] = []
+    for (let {parent, index} = pos, top = true;; {index, parent} = parent, top = false) {
+      stack.unshift(new Level(parent.node.type, top && !parent.node.type.canBeEmpty && !index))
+      if (!parent.parent) return stack
+    }
+  }
 }
 
 function leaveLevel(schema: Schema, stack: Level[], tokens: Token[]) {
@@ -1397,30 +1401,28 @@ function connectFitEnd(schema: Schema, to: Pos, stack: Level[]) {
   return {tokens, pos: toPos}
 }
 
+// FIXME if this is supposed to produce valid changes, it should also
+// check any further content of nodes it opens. And probably return an
+// array of changes.
 function fitChange(doc: Plot.Doc, fromPos: number, toPos: number, slice: Slice) {
   let from = doc.resolve(fromPos), to = doc.resolve(toPos)
-  let {content, context} = stripCloseTokens(slice)
-  if (!content.length) return fitDeletion(from, to) // FIXME doesn't currently guarantee a proper fit
+  let {content, context} = slice
 
-  let lastContent = content[content.length - 1], joinText = false
-  if (lastContent.tokenType != Token.Type.Close && lastContent.type.isInline &&
-      to.parent.node.type.isTextblock && to.index < to.parent.node.content.length) {
-    joinText = true
+  if (from.parent.node.type.isTextblock && to.parent.node.type.isTextblock && (from.nodeBefore || to.nodeAfter) &&
+      content.every(c => c.tokenType == Token.Type.Node && c.isInline)) {
+    let joined = fitJoin(doc, from, to, slice)
+    if (joined) return joined
   }
 
-  let fitted = fitReplacement(doc, from, joinText ? doc.resolve(to.parent.end) : to, content, context)
+  let fitted = !content.length ? placeDeletion(doc, from, to)
+    : placeChange(doc, from, to, content, context)
+
   if (fitted.from != from.pos) from = doc.resolve(fitted.from)
-  if (joinText) to = doc.resolve(to.parent.end)
-  else if (fitted.to != to.pos) to = doc.resolve(fitted.to)
-
-  let stack: Level[] = []
-  for (let {parent, index} = from;; {index, parent} = parent) {
-    stack.unshift(new Level(parent.node.type, !parent.node.type.canBeEmpty && !index))
-    if (!parent.parent) break
-  }
+  if (fitted.to != to.pos) to = doc.resolve(fitted.to)
 
   // FIXME this needs more attention, possibly share code with the change set fitter
 
+  let stack = Level.at(from)
   let tokens: Token[] = []
 
   let enter = (tag: Plot.Tag) => {
@@ -1488,14 +1490,40 @@ function fitChange(doc: Plot.Doc, fromPos: number, toPos: number, slice: Slice) 
 
   let {tokens: closeTokens, pos: endPos} = connectFitEnd(schema, to, stack)
   let close: ChangeSet.Change | null = null
-  if (joinText) {
-    close = {from: to.parent.end, to: endPos, insert: closeTokens}
-  } else {
-    tokens = tokens.concat(closeTokens)
-    toPos = endPos
-  }
+  tokens = tokens.concat(closeTokens)
+  toPos = endPos
 
   return {from: from.pos, to: toPos, insert: tokens, and: close}
+}
+
+// Fit a change that spans across two textblocks, and should join them
+// together
+// FIXME check content validity
+function fitJoin(doc: Plot.Doc, from: Pos, to: Pos, slice: Slice) {
+  let end = to.parent.end, {parent} = from, {content, context} = slice
+  // Expand start out of parents that it is at the start of, if `to`
+  // is outside of them.
+  while (from.isAtStart(parent) && to.pos > parent.end) {
+    if (!parent.parent) break
+    parent = parent.parent
+  }
+  let stack = Level.at({parent, index: 0}), expanded = parent != from.parent
+  if (expanded) {
+    let fit: readonly Plot.Tag[] | undefined | null
+    for (let i = 0; i < context.length; i++) {
+      if (doc.schema.canContain(parent.node.type, context[i].type)) {
+        fit = context.slice(0, i + 1)
+        break
+      }
+    }
+    if (!fit) fit = doc.schema.findWrapping(parent.node.type, Leaf.Text)
+    if (!fit) return null
+    content = (fit.slice() as Token[]).reverse().concat(content)
+    for (let i = fit.length - 1; i >= 0; i--) stack.push(new Level(fit[i].type, false))
+  }
+  let connect = connectFitEnd(doc.schema, doc.resolve(end), stack)
+  return {from: expanded ? parent.start : from.pos, to: to.pos, insert: content,
+          and: connect.tokens.length || connect.pos != end ? {from: end, to: connect.pos, insert: connect.tokens} : undefined}
 }
 
 function endsIn(pos: Pos, parent: Pos.Plot) {
@@ -1508,7 +1536,14 @@ function endsIn(pos: Pos, parent: Pos.Plot) {
   }
 }
 
-function fitReplacement(doc: Plot.Doc, from: Pos, to: Pos, tokens: readonly Token[], context: readonly Plot.Tag[]) {
+// Apply a number of heuristics to improve the fit for a given change
+// by moving the start/end position or indicating that some of the
+// context should be used.
+function placeChange(doc: Plot.Doc, from: Pos, to: Pos, tokens: readonly Token[], context: readonly Plot.Tag[]) {
+  // Don't try to move bounds or use context for slices starting in a close token
+  if (tokens.length && tokens[0].tokenType == Token.Type.Close)
+    return {from: from.pos, to: to.pos, useContext: 0}
+
   let preferredContext = -1
   for (let i = 0; i < context.length; i++) {
     let next = context[i]
@@ -1579,9 +1614,10 @@ function fitReplacement(doc: Plot.Doc, from: Pos, to: Pos, tokens: readonly Toke
   return {from: from.pos, to: to.pos, useContext: 0}
 }
 
-function fitDeletion(from: Pos, to: Pos) {
+function placeDeletion(doc: Plot.Doc, from: Pos, to: Pos) {
   let toDepth = to.depth
-  let covered: {from: number, to: number, insert: readonly Token[]} | undefined
+  let replFrom = from.pos, replTo = to.pos
+  
   // Walk up the contexts (catching up on cxTo whenever depth reaches
   // its depth), tracking whether there is any content between the
   // current depth's start/end and from/to by counting tokens.
@@ -1591,18 +1627,15 @@ function fitDeletion(from: Pos, to: Pos) {
     if (cx.start != start || isFitBarrier(cx.node.type)) break
     while (toDepth > depth) { cxTo = cxTo.parent!; toDepth--; end++ }
     let toAtEnd = toDepth == depth && cxTo.end == end // Check for content before to
-    // If this is a deletion starting at the start of a node and
-    // continuing past its end (but not to the end of a node at the
-    // same level), include the node's open token.
-    if (cx.end < to.pos && cx.parent.end > to.pos && !toAtEnd)
-      return {from: cx.before, to: to.pos, insert: noTokens}
     // Else if this is a completely covered set of siblings with
     // non-inline content, and the range isn't inside a single
     // textblock, pick the outermost such range and delete it
     // entirely.
     if (!cx.node.inlineContent && toAtEnd && cx.parent.start == cxTo.parent!.start &&
-        !(from.parent.start == to.parent.start && from.parent.node.inlineContent))
-      covered = {from: cx.before, to: cxTo.after, insert: noTokens}
+        !(from.parent.start == to.parent.start && from.parent.node.inlineContent)) {
+      replFrom = cx.before
+      replTo = cx.after
+    }
   }
-  return covered || {from: from.pos, to: to.pos, insert: noTokens}
+  return {from: replFrom, to: replTo, useContext: 0}
 }

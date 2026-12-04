@@ -97,47 +97,52 @@ export function enterInCode(state: GardState): Transaction.Spec | false {
 /// unless `splitListItem` is false.
 export function splitTextblock(state: GardState, splitListItem = true): Transaction.Spec | false {
   let {from, to} = state.sel, {schema} = state.doc
-  let before = from.textblockParent
-  if (!before || !before.parent || before.node.type.isolating) return false
+  let block = from.textblockParent
+  if (!block || !block.parent || block.node.type.isolating) return false
+  let {doc} = state, changeSet: ChangeSet | undefined
+  if (to.pos > from.pos) {
+    changeSet = ChangeSet.create(doc, {from: from.pos, to: to.pos, fit: []})
+    doc = changeSet.apply(doc)
+    from = doc.resolve(changeSet.mapPos(to.pos, -1))
+    block = from.textblockParent
+    if (!block || !block.parent) return false
+  }
+
   let tokens: Token[] = []
   for (let p = from.parent;; p = p.parent!) {
     tokens.push(Plot.End)
-    if (p == before) break
+    if (p == block) break
   }
 
-  if (splitListItem && !before.parent.node.type.hasRole(Node.Role.List) &&
-      before.isFirst && before.parent.parent?.node.type.hasRole(Node.Role.List))
-    tokens.push(Plot.End, before.parent.node.tag.split(false))
+  if (splitListItem && !block.parent.node.type.hasRole(Node.Role.List) &&
+      block.isFirst && block.parent.parent?.node.type.hasRole(Node.Role.List))
+    tokens.push(Plot.End, block.parent.node.tag.split(false))
 
-  let after = to.textblockParent
-  if (after) {
-    let atEnd = true, insert = tokens.length
-    for (let p = to.parent, index = to.index;; index = p.index + 1, p = p.parent!) {
-      if (index < p.node.content.length) atEnd = false
-      let tag = p.node.tag.split(atEnd), nextTag = atEnd && !p.node.type.spec.preserveOnSplitAtEnd ? null : tag
-      if (!nextTag || !schema.canContain(p.parent!.node.type, tag.type)) {
-        if (!atEnd) return false
-        let defaultType = schema.defaultContentPlot(p.parent!.node.type)
-        if (defaultType) tag = schema.withMarksFrom(tag, defaultType)
-        else return false
-      }
-      tokens.splice(insert, 0, tag)
-      if (p == after) break
+  let atEnd = true, insert = tokens.length
+  for (let p = from.parent, index = from.index;; index = p.index + 1, p = p.parent!) {
+    if (index < p.node.content.length) atEnd = false
+    let tag = p.node.tag.split(atEnd), nextTag = atEnd && !p.node.type.spec.preserveOnSplitAtEnd ? null : tag
+    if (!nextTag || !schema.canContain(p.parent!.node.type, tag.type)) {
+      if (!atEnd) return false
+      let defaultType = schema.defaultContentPlot(p.parent!.node.type)
+      if (defaultType) tag = schema.withMarksFrom(tag, defaultType)
+      else return false
     }
+    tokens.splice(insert, 0, tag)
+    if (p == block) break
   }
-  let changes: ChangeSet.Change[] = [{
-    from: from.pos, to: to.pos,
-    insert: tokens
-  }]
-  if (from.isAtStart(before)) {
-    let deflt = schema.defaultContentPlot(before.parent.node.type)
-    if (deflt && !deflt.eq(before.node.tag))
+
+  let changes: ChangeSet.Change[] = [{from: from.pos, insert: tokens}]
+  if (from.isAtStart(block)) {
+    let deflt = schema.defaultContentPlot(block.parent.node.type)
+    if (deflt && !deflt.eq(block.node.tag))
       changes.unshift({
-        from: before.before, to: before.start,
-        insert: [schema.withMarksFrom(before.node.tag, deflt)]
+        from: block.before, to: block.start,
+        insert: [schema.withMarksFrom(block.node.tag, deflt)]
       })
   }
-  let changeSet = ChangeSet.create(state.doc, changes)
+  let add = ChangeSet.create(doc, changes)
+  changeSet = changeSet ? changeSet.compose(add) : add
   return {
     changes: changeSet,
     selection: GardSelection.cursor(changeSet.mapPos(to.pos, 1)),
