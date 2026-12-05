@@ -1,13 +1,13 @@
 import {Command, liftEmptyBlock, liftTextblock, insertLineBreak, enter,
         splitTextblock, deleteSelection, joinBackward, joinForward, joinListItems,
-        deleteBackward, deleteForward, setTextblockType,
+        joinBlocks, deleteBackward, deleteForward, setTextblockType,
         wrapBlock, unwrapBlock, toggleList, toggleMark} from "wordgard/command"
 import {Plot, Mark, Leaf, Node, Schema, ChangeSet} from "wordgard/doc"
 import {Paragraph, Heading, Blockquote, BulletList, OrderedList,
         Emphasis, Strong, Link} from "wordgard/types"
 import {GardState, GardSelection, Transaction} from "wordgard/state"
 import ist from "ist"
-import {basicSchema, basicBuilders, maybeTag, builder, eq} from "./schema.ts"
+import {basicSchema, basicBuilders, maybeTag, tag, builder, eq} from "./schema.ts"
 
 const {p, blockquote, ul, ol, li, pre, br, h1, $img, hr, em, strong} = basicBuilders
 
@@ -241,7 +241,7 @@ describe("splitTextblock", () => {
   })
 
   it("can split when selection ends at a lower depth", () => {
-    test(doc(blockquote(p(0)), p(1, "a"), p("b")), splitTextblock, doc(blockquote(p(), p(0, "a")), p("b")))
+    test(doc(blockquote(p("a"), p(0)), p(1, "b"), p("c")), splitTextblock, doc(blockquote(p("a"), p(), p(0, "b")), p("c")))
   })
 
   it("keeps tag when splitting in the middle", () => {
@@ -428,6 +428,34 @@ describe("joinForward", () => {
   it("can pull a block out of a multi-block list item", () => {
     test(doc(p("a", 0), ul(li(p("b"), p("c")), li(p("d")))), joinForward,
          doc(p("a", 0, "b"), ul(li(p("c")), li(p("d")))))
+  })
+})
+
+describe("joinBlocks", () => {
+  function test(doc: Plot.Doc, expect: Plot.Doc) {
+    let before = doc.resolve(tag(doc, 0)).parent, after = doc.resolve(tag(doc, 1)).parent
+    let result = ChangeSet.create(doc, joinBlocks(before, after)).apply(doc)
+    ist(result, expect, eq)
+  }
+
+  it("can join two adjacent blocks", () => {
+    test(doc(p("a", 0), p("b", 1)), doc(p("ab")))
+  })
+
+  it("can lift a later block out of parents", () => {
+    test(doc(p("a", 0), blockquote(blockquote(p("b", 1), p("c")))), doc(p("ab"), blockquote(blockquote(p("c")))))
+  })
+
+  it("can slurp a later block into parents", () => {
+    test(doc(blockquote(blockquote(p("a", 0))), p("b", 1), p("c")), doc(blockquote(blockquote(p("ab"))), p("c")))
+  })
+
+  it("can move a block between parents", () => {
+    test(doc(blockquote(p("a", 0)), ul(li(p("b", 1), p("c")))), doc(blockquote(p("ab")), ul(li(p("c")))))
+  })
+
+  it("drops empty blocks around target", () => {
+    test(doc(p("a", 0), blockquote(blockquote(p("b", 1)))), doc(p("ab")))
   })
 })
 

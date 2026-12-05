@@ -629,7 +629,7 @@ export class ChangeSet {
     let result: ChangeSet | undefined
     for (let spec of specs) {
       let set = ChangeSet.create(doc, spec)
-      result = result ? result.merge(doc, set) : set
+      if (!set.empty) result = result ? result.merge(doc, set) : set
     }
     return result || ChangeSet.empty(doc.length)
   }
@@ -813,15 +813,15 @@ function createChangeSet(doc: Plot.Doc, spec: readonly ChangeSet.Change[]): Chan
       }
       floor = from
     } else {
-      if (from < sectionPos) throw new Error("Change specs not sorted")
       if (to == null) to = from
       if (fit) {
         sets.push(fitChange(doc, from, to, fit instanceof Slice ? fit : Slice.of(fit)))
       } else {
+        if (from < sectionPos) throw new Error("Change specs not sorted")
         if (!insert) insert = []
         section(from, to, sliceLen(insert), insert)
+        floor = to
       }
-      floor = to
     }
   }
   if (spilled.length) sets.push(createChangeSet(doc, spilled))
@@ -1336,6 +1336,8 @@ function isFitBarrier(plot: Plot.Type) {
 }
 
 function finishFit(doc: Plot.Doc, from: number, to: number, tokens: readonly Token[]) {
+  // Find the first position after `to` where a new block is opened,
+  // if any. We sync on that to avoid runaway parent node changes.
   let syncPos = -1
   for (let {parent, pos} = doc.resolve(to);; pos = parent.after, {parent} = parent) {
     if (!parent.node.type.inlineContent && pos < parent.end) {
@@ -1389,13 +1391,14 @@ function fitJoin(doc: Plot.Doc, from: Pos, to: Pos, slice: Slice) {
   let {parent} = from, {content, context} = slice
   // Expand start out of parents that it is at the start of, if `to`
   // is outside of them.
+  let startPos = from.pos
   while (from.isAtStart(parent) && to.pos > parent.end) {
     if (!parent.parent) break
+    startPos = parent.before
     parent = parent.parent
   }
-  let expanded = parent != from.parent
   let innerType = parent.node.type
-  if (expanded) {
+  if (parent != from.parent) {
     let fit: readonly Plot.Tag[] | undefined | null
     for (let i = 0; i < context.length; i++) {
       if (doc.schema.canContain(innerType, context[i].type)) {
@@ -1408,7 +1411,7 @@ function fitJoin(doc: Plot.Doc, from: Pos, to: Pos, slice: Slice) {
     content = (fit.slice() as Token[]).reverse().concat(content)
     innerType = fit[0].type
   }
-  return finishFit(doc, expanded ? parent.start : from.pos, to.pos, content)
+  return finishFit(doc, startPos, to.pos, content)
 }
 
 function endsIn(pos: Pos, parent: Pos.Plot) {

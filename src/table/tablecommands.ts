@@ -53,7 +53,7 @@ export const toggleHeaderCell: Command.Pure = ({state}) => {
         changes.push({from: pos, to: pos + 1, insert: [state.schema.withMarksFrom(cell.tag, tag)]})
     }
   }
-  return {changes}
+  return {changes: sortChanges(changes)}
 }
 
 function selectedRect(state: GardState, cx: {cells: number[], map: TableMap}) {
@@ -85,7 +85,7 @@ export const addColumn: Command.Pure<"before" | "after"> = ({state}, side) => {
     }
   }
   return {
-    changes,
+    changes: sortChanges(changes),
     userEvent: "insert.column"
   }
 }
@@ -140,7 +140,7 @@ export const deleteColumn: Command.Pure = ({state}) => {
     }
   }
   return {
-    changes,
+    changes: sortChanges(changes),
     selection: cx => GardSelection.near(cx, delPos, -1, -1),
     userEvent: "delete.column"
   }
@@ -174,7 +174,7 @@ export const addRow: Command.Pure<"before" | "after"> = ({state}, side) => {
   changes.push({from: map.rowPos(row), insert: [TableRow.create(content)]})
 
   return {
-    changes,
+    changes: sortChanges(changes),
     userEvent: "insert.row"
   }
 }
@@ -211,7 +211,6 @@ export const deleteRow: Command.Pure = ({state}) => {
       if (below != null && !handled.has(below) && map.cellAt(col, rect.endRow - 1) == below) {
         let cell = map.getCell(below), cellRect = map.cellRect(below)
         let rowSpan = cellRect.endRow - rect.endRow
-        changes.push({from: below, to: below + cell.length})
         let copy = cell.withMarks(rowSpan == 1 ? RowSpan.removeFromSet(cell.marks) : RowSpan.of(rowSpan).addToSet(cell.marks))
         changes.push({from: map.cellInsertionPos(cellRect.startCol, rect.endRow), insert: [copy]})
         handled.add(below)
@@ -226,7 +225,7 @@ export const deleteRow: Command.Pure = ({state}) => {
     changes.push({from: rowPos, to: rowPos + rowNode.length})
   }
   return {
-    changes,
+    changes: sortChanges(changes),
     selection: cx => GardSelection.near(cx, delPos, 1, -1),
     userEvent: "delete.row"
   }
@@ -255,7 +254,7 @@ export const mergeCells: Command.Pure = ({state}) => {
   if (height > 1) changes.push({from: pos, add: RowSpan.of(height)})
   if (movedContent.length) changes.push({from: map.cellEnd(pos) - 1, insert: movedContent})
   return {
-    changes,
+    changes: sortChanges(changes),
     selection: cx => CellSelection.create(cx.doc, pos)!,
     userEvent: "join.cell"
   }
@@ -282,7 +281,7 @@ export const splitCell: Command.Pure = ({state}) => {
   if (colSpan) changes.push({from: pos, remove: colSpan})
   if (rowSpan) changes.push({from: pos, remove: rowSpan})
   return {
-    changes,
+    changes: sortChanges(changes),
     selection: (cx, changes) => {
       let end = cx.doc.resolve(changes.mapPos(lastInsert, 1))
       let before = end.nodeBefore
@@ -290,4 +289,8 @@ export const splitCell: Command.Pure = ({state}) => {
     },
     userEvent: "split.cell"
   }
+}
+
+function sortChanges(changes: ChangeSet.Change[]) {
+  return changes.sort((a, b) => a.from - b.from)
 }

@@ -154,13 +154,13 @@ export function splitTextblock(state: GardState, splitListItem = true): Transact
 /// Returns a transaction that deletes the selection, or false if the
 /// selection is empty.
 export function deleteSelection(state: GardState): Transaction.Spec | false {
-  let {ranges} = state.selection
-  if (ranges.every(r => r.from == r.to)) return false
+  let {selection} = state
+  if (selection.ranges.every(r => r.from == r.to)) return false
   return autoJoinBlocks(state, {
-    changes: ranges.filter(r => r.from < r.to).map(r => ({from: r.from, to: r.to})),
-    selection: (cx, changes) => state.selection instanceof GardSelection.Text
-      ? GardSelection.near(cx, changes.mapPos(state.selection.head, -1), -1)
-      : state.selection.map(changes, cx),
+    changes: selection.replaceWith([]),
+    selection: (cx, changes) => selection instanceof GardSelection.Text
+      ? GardSelection.near(cx, changes.mapPos(selection.head, -1), -1)
+      : selection.map(changes, cx),
     scrollIntoView: true,
     userEvent: "delete.selection"
   })
@@ -633,30 +633,36 @@ export function doUnwrapBlock(block: Pos.Plot, from?: number, to?: number): Chan
 /// tokens and then a sequence of block open tokens) block plots.
 export function joinBlocks(before: Pos.Plot, after: Pos.Plot): ChangeSet.Spec {
   let changes: ChangeSet.Change[] = [{from: before.end, to: after.start}]
-  let dBefore = before.depth, dAfter = after.depth
-  let tokensAfter: Token[] = [], posAfter = after.after, end = posAfter
-  if (dBefore > dAfter) {
-    let extraContext: Plot.Tag[] = []
-    for (let i = dBefore - dAfter, level = before.parent!; i > 0; i--, level = level.parent!)
-      extraContext.push(level.tag)
-    let nodeAfter = after.nextSibling
-    for (let i = dBefore - dAfter - 1, joining = true; i >= 0; i--) {
-      let context = extraContext[i]
-      if (!joining || !nodeAfter || nodeAfter.isLeaf || nodeAfter.type != context.type || !context.type.spec.autoJoin ||
-          (typeof context.type.spec.autoJoin == "function" && !context.type.spec.autoJoin(context, nodeAfter.tag)))
-        joining = false
-      if (joining) end++
-      else tokensAfter.push(Plot.End)
-    }
-  } else if (dAfter > dBefore) {
-    for (let i = dAfter - dBefore, level = after, atEnd = true; i > 0; i--, level = level.parent!) {
-      if (level.nextSibling) atEnd = false
-      if (atEnd) end++
-      else tokensAfter.unshift(level.parent!.tag)
+  let close: Token[] = [], open: Token[] = [], posAfter = after.after, end = posAfter
+
+  // Loop over parent nodes to see what must be adjusted after the join
+  let dBefore = before.depth, dAfter = after.depth, dMax = Math.max(dBefore, dAfter)
+  for (let d = 1, canJoin = true; d < dMax; d++) {
+    let pBefore = d < dBefore ? before.nthParent(dBefore - 1 - d) : null
+    let pAfter = d < dAfter ? after.nthParent(dAfter - 1 - d) : null
+
+    if (pBefore && pAfter && canJoin &&
+        (pBefore.start == pAfter.start ||
+         pAfter.end > after.end + (dAfter - d) && canAutoJoin(pBefore.tag, pAfter.tag))) {
+      // Nodes are joined
+    } else {
+      let next = canJoin && pBefore && (pAfter || after).nextSibling
+      if (next && next.isPlot && canAutoJoin(pBefore!.tag, next.tag)) {
+        end++
+      } else {
+        if (pBefore) close.push(Plot.End)
+        if (pAfter) {
+          // If this parent continues, open it. Otherwise, eat its close token.
+          if (pAfter.end > after.end + (dAfter - d)) open.push(pAfter.tag)
+          else end++
+        }
+        canJoin = false
+      }
     }
   }
-  if (tokensAfter.length || end > posAfter)
-    changes.push({from: posAfter, to: end, insert: tokensAfter})
+
+  if (open.length || close.length || end > posAfter)
+    changes.push({from: posAfter, to: end, insert: close.concat(open)})
   return changes
 }
 
@@ -672,6 +678,12 @@ export function canAddMarkInRange(doc: Plot.Doc, from: number, to: number, mark:
   return found
 }
 
+function canAutoJoin(a: Plot.Tag, b: Plot.Tag) {
+  if (a.type != b.type) return false
+  let {autoJoin} = a.type.spec
+  return typeof autoJoin == "function" ? autoJoin(a, b) : !!autoJoin
+}
+
 /// Post-process the given transaction spec to check for any block
 /// boundaries touched by the changes in it that can be {@link
 /// Plot.Spec.autoJoin auto-joined}. If any are found, the spec is
@@ -684,20 +696,15 @@ export function autoJoinBlocks(state: GardState, tr: Transaction.Spec): Transact
   let cursor = doc.resolve(0), check = (pos: number) => {
     cursor = cursor.advance(pos - cursor.pos)
     let before = cursor.nodeBefore, after = cursor.nodeAfter
-    if (before && after && before.isPlot && before.isBlock && after.isPlot && after.type == before.type) {
-      let {autoJoin} = after.type.spec
-      if (autoJoin && (typeof autoJoin != "function" || autoJoin(before.tag, after.tag))) {
-        let from = pos - 1, to = pos + 1
-        for (;;) {
-          let last: Node | null = before!.lastChild, first: Node | null = after!.firstChild
-          if (!first || !last || first.isLeaf || last.isLeaf || first.type != last.type || first.isInline) break
-          autoJoin = last.type.spec.autoJoin
-          if (!autoJoin || (typeof autoJoin == "function" && !autoJoin(last.tag, first.tag))) break
-          from--, to++
-          before = last; after = first
-        }
-        append.push({from, to})
+    if (before && after && before.isPlot && before.isBlock && after.isPlot && canAutoJoin(before.tag, after.tag)) {
+      let from = pos - 1, to = pos + 1
+      for (;;) {
+        let last: Node | null = before!.lastChild, first: Node | null = after!.firstChild
+        if (!first || !last || first.isLeaf || last.isLeaf || !canAutoJoin(last.tag, first.tag) || first.isInline) break
+        from--, to++
+        before = last; after = first
       }
+      append.push({from, to})
     }
   }
 

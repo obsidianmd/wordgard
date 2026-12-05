@@ -216,6 +216,14 @@ export namespace Pos {
       return d
     }
 
+    /// Get the Nth parent, if available. Will return `this.parent`
+    /// for 0, that plot's parent for 1, and so on.
+    nthParent(n: number): Pos.Plot | null {
+      let {parent} = this
+      for (let i = 0; i < n && parent; i++) parent = parent.parent
+      return parent
+    }
+
     /// The document that this position points into.
     get doc(): _Doc {
       let n: Pos.Node = this
