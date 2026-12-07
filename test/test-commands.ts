@@ -4,12 +4,12 @@ import {Command, liftEmptyBlock, liftTextblock, insertLineBreak, enter,
         wrapBlock, unwrapBlock, toggleList, toggleMark} from "wordgard/command"
 import {Plot, Mark, Leaf, Node, Schema, ChangeSet} from "wordgard/doc"
 import {Paragraph, Heading, Blockquote, BulletList, OrderedList,
-        Emphasis, Strong, Link} from "wordgard/types"
+        Emphasis, Strong, Link, Table, TableRow, BlockCell} from "wordgard/types"
 import {GardState, GardSelection, Transaction} from "wordgard/state"
 import ist from "ist"
 import {basicSchema, basicBuilders, maybeTag, tag, builder, eq} from "./schema.ts"
 
-const {p, blockquote, ul, ol, li, pre, br, h1, $img, hr, em, strong} = basicBuilders
+const {p, blockquote, ul, ol, li, pre, br, h1, $img, hr, em, strong, table, tdB, tr} = basicBuilders
 
 function selectionFrom(cx: GardSelection.Context) {
   let {doc} = cx, a = maybeTag(doc, 0)

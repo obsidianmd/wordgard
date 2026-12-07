@@ -1022,7 +1022,7 @@ class ChangeFitter implements Pos.Walker, SliceWalker {
   // Move past an unchanged range
   preserved(from: number, to: number, sync?: boolean) {
     let inputPos = this.getPos(from)
-    if (sync ?? (!this.inputDelta && this.stackDelta)) {
+    if (sync ?? (!this.inputDelta && !this.doubleDeleteDelta && this.stackDelta)) {
       this.syncToContext(inputPos)
       this.stackDelta = 0
     }
@@ -1061,6 +1061,9 @@ class ChangeFitter implements Pos.Walker, SliceWalker {
       this.inputDelta -= counter.count
     }
     Slice.run(tokens, this, this.pos)
+    if (from != to) {
+      this.stackDelta = this.stack.length - (this.delInputPos.depth + 1)
+    }
   }
 
   // Find a place to fit the given tag. Will adjust the context if
@@ -1126,6 +1129,7 @@ class ChangeFitter implements Pos.Walker, SliceWalker {
     let sync = []
     for (let level: Pos.Plot | null = context.parent; level; level = level.parent) sync.push(level.node.tag)
     sync.reverse()
+
     let depth = this.stack.length
     while (depth > sync.length) { this.insertClose(); depth-- }
     for (let d = 1; d < Math.min(sync.length, depth); d++) {
@@ -1164,7 +1168,6 @@ class ChangeFitter implements Pos.Walker, SliceWalker {
   // `doubleDeleteDelta` is positive or the plot does not fit, just
   // drop it.
   enter(tag: Plot.Tag, inserting: boolean) {
-    if (inserting) this.inputDelta++
     if (this.doubleDeleteDelta > 0) {
       this.doubleDeleteDelta--
       this.patch(1)
@@ -1180,7 +1183,6 @@ class ChangeFitter implements Pos.Walker, SliceWalker {
 
   // Try to leave a plot.
   leave(inserting: boolean) {
-    if (inserting) this.inputDelta--
     if (this.doubleDeleteDelta < 0) {
       this.doubleDeleteDelta++
       this.patch(1)
@@ -1206,9 +1208,14 @@ class ChangeFitter implements Pos.Walker, SliceWalker {
 
   // These next three methods form the SliceWalker interface, called
   // by Slice.run from replaced.
-
-  open(tag: Plot.Tag) { this.enter(tag, true) }
-  close() { this.leave(true) }
+  open(tag: Plot.Tag) {
+    this.inputDelta++
+    this.enter(tag, true)
+  }
+  close() {
+    this.inputDelta--
+    this.leave(true)
+  }
   node(node: Node) { this.insert(node) }
 
   // These three are called by Pos.advance while moving through an
@@ -1335,33 +1342,49 @@ function isFitBarrier(plot: Plot.Type) {
   return plot.isolating || plot.isInline
 }
 
-function finishFit(doc: Plot.Doc, from: number, to: number, tokens: readonly Token[]) {
-  // Find the first position after `to` where a new block is opened,
-  // if any. We sync on that to avoid runaway parent node changes.
-  let syncPos = -1
-  for (let {parent, pos} = doc.resolve(to);; pos = parent.after, {parent} = parent) {
-    if (!parent.node.type.inlineContent && pos < parent.end) {
-      syncPos = pos
-      break
-    }
-    if (!parent.parent) break
+function finishFit(doc: Plot.Doc, from: Pos, to: Pos, tokens: readonly Token[]) {
+  // Use difference between the depth introduced by the tokens and the
+  // depth difference of the replaced range to drop close tokens when
+  // needed.
+  let deltaTokens = 0
+  for (let t of tokens) {
+    if (t.tokenType == Token.Type.Open) deltaTokens++
+    else if (t.tokenType == Token.Type.Close) deltaTokens--
+  }
+  let end = to
+  let deltaEnd = end.depth - from.depth
+  while (deltaTokens < deltaEnd && tokens.length && tokens[tokens.length - 1].tokenType == Token.Type.Close) {
+    tokens = tokens.slice(0, tokens.length - 1)
+    deltaTokens++
+  }
+  while (end.parent.type.isInline) end = end.parent.posAfter
+  if (end.parent.type.inlineContent) end = end.parent.posAfter
+  let joinPos = end.pos
+  while (deltaTokens < deltaEnd && end.isAtEnd(end.parent) && end.parent.parent) {
+    deltaEnd--
+    end = end.parent.posAfter
   }
 
   let sections: number[] = [], data: SectionData[] = []
   let fitter = new ChangeFitter(doc)
-  if (from) {
-    addSection(sections, data, from, -1, null)
-    fitter.preserved(0, from, false)
+  if (from.pos) {
+    addSection(sections, data, from.pos, -1, null)
+    fitter.preserved(0, from.pos, false)
   }
-  addSection(sections, data, to - from, sliceLen(tokens), tokens)
-  fitter.replaced(tokens, from, to)
-  if (to < doc.length) addSection(sections, data, doc.length - to, -1, null)
-  let at = to
-  if (syncPos > -1) {
-    if (syncPos > at) fitter.preserved(at, syncPos, false)
-    at = syncPos
+  addSection(sections, data, to.pos - from.pos, sliceLen(tokens), tokens)
+  fitter.replaced(tokens, from.pos, to.pos)
+  if (joinPos > to.pos) {
+    fitter.preserved(to.pos, joinPos, false)
+    addSection(sections, data, joinPos - to.pos, -1, null)
   }
-  if (at < doc.length) fitter.preserved(at, doc.length, syncPos > -1)
+  if (end.pos > joinPos) {
+    fitter.replaced([], joinPos, end.pos)
+    addSection(sections, data, end.pos - joinPos, 0, noTokens)
+  }
+  if (end.pos < doc.length) {
+    fitter.preserved(end.pos, doc.length, true)
+    addSection(sections, data, doc.length - end.pos, -1, null)
+  }
 
   let set = ChangeSet.new(sections, data)
   let fit = fitter.finish()
@@ -1378,11 +1401,13 @@ function fitChange(doc: Plot.Doc, fromPos: number, toPos: number, slice: Slice):
     if (joined) return joined
   }
 
-  let fitted = !content.length ? placeDeletion(doc, from, to)
-    : placeChange(doc, from, to, content, context)
+  if (!content.length) return fitDeletion(doc, from, to)
 
-  return finishFit(doc, fitted.from, fitted.to,
-                   (context.slice(0, fitted.useContext) as Token[]).reverse().concat(content))
+  let fitted = placeChange(doc, from, to, content, context)
+
+  if (fitted.useContext)
+    content = (context.slice(0, fitted.useContext) as Token[]).reverse().concat(content)
+  return finishFit(doc, fitted.from, fitted.to, content)
 }
 
 // Fit a change that spans across two textblocks, and should join them
@@ -1391,10 +1416,10 @@ function fitJoin(doc: Plot.Doc, from: Pos, to: Pos, slice: Slice) {
   let {parent} = from, {content, context} = slice
   // Expand start out of parents that it is at the start of, if `to`
   // is outside of them.
-  let startPos = from.pos
+  let start = from
   while (from.isAtStart(parent) && to.pos > parent.end) {
     if (!parent.parent) break
-    startPos = parent.before
+    start = parent.posBefore
     parent = parent.parent
   }
   let innerType = parent.node.type
@@ -1411,7 +1436,7 @@ function fitJoin(doc: Plot.Doc, from: Pos, to: Pos, slice: Slice) {
     content = (fit.slice() as Token[]).reverse().concat(content)
     innerType = fit[0].type
   }
-  return finishFit(doc, startPos, to.pos, content)
+  return finishFit(doc, start, to, content)
 }
 
 function endsIn(pos: Pos, parent: Pos.Plot) {
@@ -1430,7 +1455,7 @@ function endsIn(pos: Pos, parent: Pos.Plot) {
 function placeChange(doc: Plot.Doc, from: Pos, to: Pos, tokens: readonly Token[], context: readonly Plot.Tag[]) {
   // Don't try to move bounds or use context for slices starting in a close token
   if (tokens.length && tokens[0].tokenType == Token.Type.Close)
-    return {from: from.pos, to: to.pos, useContext: 0}
+    return {from, to, useContext: 0}
 
   let preferredContext = -1
   for (let i = 0; i < context.length; i++) {
@@ -1456,25 +1481,27 @@ function placeChange(doc: Plot.Doc, from: Pos, to: Pos, tokens: readonly Token[]
   // start and closed by the slice, see if the slice or one of its
   // contexts can be inserted instead of that node. If so, replace the
   // node.
-  let found: {from: number, to: number, useContext: number} | undefined, foundCost = 1e8
+  let found: {from: Pos, to: Pos, useContext: number} | undefined, foundCost = 1e8
   let neutral = true
-  scan: for (let cxFrom = from.parent, start = from.pos; cxFrom.start == start; cxFrom = cxFrom.parent, start--) {
-    let toEnd = endsIn(to, cxFrom)
+  scan: for (let start = from; start.isAtStart(start.parent);) {
+    let {parent} = start
+    let toEnd = endsIn(to, parent)
     if (toEnd == null && !closeCount) break
-    if (!cxFrom.node.type.neutral) neutral = false
+    if (!parent.type.neutral) neutral = false
     for (let i = -1, type; i < context.length; i++) {
       if (i >= 0) type = context[i].type
       else if (!firstType) continue
       else type = firstType
-      if (doc.schema.canContain(cxFrom.node.type, type)) {
+      if (doc.schema.canContain(parent.type, type)) {
         let cost = (neutral ? 0 : 2) + (i < preferredContext ? context.length - i : i - preferredContext) + (toEnd ? 0 : 1e7)
         if (foundCost > cost) {
-          found = {from: start, to: toEnd ?? to.pos, useContext: i + 1}
+          found = {from: start, to: toEnd == null ? to : doc.resolve(toEnd), useContext: i + 1}
           foundCost = cost
         }
       }
     }
-    if (isFitBarrier(cxFrom.node.type) || !cxFrom.parent) break
+    if (isFitBarrier(parent.type) || !parent.parent) break
+    start = parent.posBefore
   }
   if (found) return found
 
@@ -1483,28 +1510,28 @@ function placeChange(doc: Plot.Doc, from: Pos, to: Pos, tokens: readonly Token[]
   if (from.pos == to.pos && !from.inText) {
     let cx: Pos.Plot = from.parent
 
-    for (let before = from.index ? -1 : from.pos, after = from.pos == from.parent.end ? from.pos : -1; before > -1 || after > -1;) {
+    for (let before = from.index ? null : from, after = from.isAtEnd(from.parent) ? from : null; before || after;) {
       for (let i = -1; i < context.length; i++) {
         let type = i >= 0 ? context[i].type : firstType
         if (!type) continue
         if (doc.schema.canContain(cx.node.type, type)) {
-          let pos = before > -1 ? before : after
+          let pos = before || after!
           return {from: pos, to: pos, useContext: i + 1}
         }
       }
       if (isFitBarrier(cx.node.type) || !cx.parent) break
-      before = before == cx.start ? before - 1 : -1
-      after = after == cx.end ? after + 1 : -1
+      before = before && !before.index ? cx.posBefore : null
+      after = after && after.pos == cx.end ? cx.posAfter : null
       cx = cx.parent
     }
   }
 
-  return {from: from.pos, to: to.pos, useContext: 0}
+  return {from: from, to: to, useContext: 0}
 }
 
-function placeDeletion(doc: Plot.Doc, from: Pos, to: Pos) {
+function fitDeletion(doc: Plot.Doc, from: Pos, to: Pos) {
   let toDepth = to.depth
-  let replFrom = from.pos, replTo = to.pos
+  let replFrom = from, replTo = to
 
   // Walk up the contexts (catching up on cxTo whenever depth reaches
   // its depth), tracking whether there is any content between the
@@ -1521,9 +1548,10 @@ function placeDeletion(doc: Plot.Doc, from: Pos, to: Pos) {
     // entirely.
     if (!cx.node.inlineContent && toAtEnd && cx.parent.start == cxTo.parent!.start &&
         !(from.parent.start == to.parent.start && from.parent.node.inlineContent)) {
-      replFrom = cx.before
-      replTo = cx.after
+      replFrom = cx.posBefore
+      replTo = cx.posAfter
     }
   }
-  return {from: replFrom, to: replTo, useContext: 0}
+
+  return finishFit(doc, replFrom, replTo, noTokens)
 }

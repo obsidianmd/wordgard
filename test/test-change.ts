@@ -152,7 +152,7 @@ describe("ChangeSet", () => {
         [{from: 0, insert: [open(blockquote())]}, {from: 5, insert: [close]}],
         {from: 4, to: 6, fit: []}
       ])
-      ist(ch.apply(d), doc(blockquote(p("abc")), p("def")), eq)
+      ist(ch.apply(d), doc(blockquote(p("abc"), p("def"))), eq)
     })
 
     it("inserts required nodes", () => {
@@ -303,6 +303,19 @@ describe("ChangeSet", () => {
       let d = tdoc(table(tr(tdB(p())))), src = tdoc(ul(li(p("a")), li(p("b"))))
       let ch = ChangeSet.create(d, {from: 3, to: 5, fit: Slice.get(src, 3, 9)})
       ist(ch.apply(d), tdoc(table(tr(tdB(ul(li(p("a")), li(p("b"))))))), eq)
+    })
+
+    it("expands over close tokens that would unbalance the result", () => {
+      let d = tdoc(table(tr(tdB(p("a")), tdB(0, table(tr(tdB(p("Sel")))), p(1))),
+                         tr(tdB(p("c")), tdB(p("d")))))
+      let ch = ChangeSet.create(d, {from: tag(d, 0), to: tag(d, 1), fit: []})
+      ist(ch.apply(d), tdoc(table(tr(tdB(p("a")), tdB(p())), tr(tdB(p("c")), tdB(p("d"))))), eq)
+    })
+
+    it("drops inserted close tokens that would unbalance the result", () => {
+      let d = doc(blockquote(p("a"), p("b")))
+      let ch = ChangeSet.create(d, {from: 4, fit: [p("c"), Plot.End, Plot.End, Plot.End]})
+      ist(ch.apply(d), doc(blockquote(p("a"), p("c"), p("b"))), eq)
     })
   })
 
