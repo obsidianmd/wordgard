@@ -195,17 +195,28 @@ export namespace Pos {
       return new Node(parent, node, pos, index)
     }
 
-    /// The position before the node. Will raise an error if this is
-    /// the document top node.
+    /// The position offset before the node. Will raise an error if
+    /// this is the document top node.
     get before() {
       if (this.pos < 0) throw new RangeError("Accessing `before` on the top level node")
       return this.pos
     }
 
-    /// The position after the node. Throws if this is a document.
+    /// The position offset after the node. Throws if this is the
+    /// outer document.
     get after() {
       if (this.pos < 0) throw new RangeError("Accessing `after` on the top level node")
       return this.pos + this.node.length
+    }
+
+    /// The {@link Pos} before the node.
+    get posBefore() {
+      return Pos.create(this.parent!, this.before, this.index, 0)
+    }
+
+    /// The {@link Pos} before the node.
+    get posAfter() {
+      return Pos.create(this.parent!, this.after, this.index + 1, 0)
     }
 
     /// The depth of this node (the number of parent nodes, not
@@ -272,6 +283,16 @@ export namespace Pos {
 
     /// The position at end of this plot's content.
     get end() { return this.pos + 1 + this.node.contentLength }
+
+    /// A {@link Pos} at the start of this plot.
+    get posAtStart() {
+      return Pos.create(this, this.start, 0, 0)
+    }
+
+    /// A {@link Pos} at the end of this plot.
+    get posAtEnd() {
+      return Pos.create(this, this.end, this.node.content.length, 0)
+    }
 
     get tag(): Plot.Tag { return this.node.tag }
     get type(): Plot.Type { return this.node.type }
