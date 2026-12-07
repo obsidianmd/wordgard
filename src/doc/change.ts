@@ -29,7 +29,7 @@ class Builder implements Pos.Walker, SliceWalker {
       node = node.withMarks(applyModifications(this.modifications, node.marks, node.type))
     }
     node.pushTo(this.stack.children)
-  }    
+  }
 
   enterPlot(plot: Plot) {
     this.open(plot.tag)
@@ -955,13 +955,10 @@ const enum FitFlag {
 }
 
 class FitLevel {
-  flags = FitFlag.None
+  flags: FitFlag
 
-  constructor(
-    readonly tag: Plot.Tag,
-    readonly next: FitLevel | null,
-  ) {
-    if (!this.tag.type.canBeEmpty) this.flags |= FitFlag.NeedsChild
+  constructor(readonly type: Plot.Type, flags = FitFlag.None) {
+    this.flags = flags | (this.type.canBeEmpty ? FitFlag.None : FitFlag.NeedsChild)
   }
 }
 
@@ -984,7 +981,7 @@ class ChangeFitter implements Pos.Walker, SliceWalker {
   // The current new-document position
   pos = 0
   // The parent plots at this position
-  stack: FitLevel
+  stack: FitLevel[]
   // Patches emitted to make the change valid
   patches: {from: number, to: number, insert: Token[]}[] = []
 
@@ -1003,7 +1000,7 @@ class ChangeFitter implements Pos.Walker, SliceWalker {
 
   constructor(doc: Plot.Doc) {
     this.schema = doc.schema
-    this.stack = new FitLevel(doc.tag, null)
+    this.stack = [new FitLevel(doc.tag.type)]
     this.inputPos = this.delInputPos = doc.resolve(0)
   }
 
@@ -1011,6 +1008,8 @@ class ChangeFitter implements Pos.Walker, SliceWalker {
   // of the scan.
   inputPos: Pos
   delInputPos: Pos
+
+  get top() { return this.stack[this.stack.length - 1] }
 
   // Get a resolved position at the given old-document pos
   getPos(at: number) {
@@ -1027,6 +1026,7 @@ class ChangeFitter implements Pos.Walker, SliceWalker {
       this.syncToContext(inputPos)
       this.stackDelta = 0
     }
+
     this.activeContext = inputPos
     this.activeContextPos = this.pos
     this.inputPos = inputPos.advance(to - from, this)
@@ -1044,7 +1044,7 @@ class ChangeFitter implements Pos.Walker, SliceWalker {
   doubleDeleteDelta = 0
 
   // Move past a replaced range. `from`-`to` provides the range of the
-  // old document 
+  // old document
   replaced(tokens: readonly Token[], from: number, to: number) {
     if (from != to) {
       let overlapFrom = Math.max(from, this.lastCoverFrom)
@@ -1067,7 +1067,7 @@ class ChangeFitter implements Pos.Walker, SliceWalker {
   // necessary and return true if a fit is found. Will make no changes
   // and return false otherwise.
   fit(tag: Node.Tag) {
-    if (this.schema.canContain(this.stack.tag.type, tag.type)) return true
+    if (this.schema.canContain(this.top.type, tag.type)) return true
     let fix: {leave: number, enter: readonly Plot.Tag[], cost: number, context: boolean} | null = null
     // The difference between the current stack depth (relative to the
     // start doc) and the depth the inserted content tried to
@@ -1076,9 +1076,10 @@ class ChangeFitter implements Pos.Walker, SliceWalker {
     let dDelta = this.stackDelta - this.inputDelta
     // Scan down the stack trying to find a place where the tag fits,
     // using a cost heuristic to compare different positions.
-    for (let level: FitLevel | null = this.stack, leave = 0, leaveCost = 0; level; level = level.next, leave++) {
+    for (let depth = this.stack.length - 1, leave = 0, leaveCost = 0; depth >= 0; depth--, leave++) {
       if (fix && leaveCost > fix.cost) break
-      let enter = this.schema.findWrapping(level.tag.type, tag.type)
+      let level = this.stack[depth]
+      let enter = this.schema.findWrapping(level.type, tag.type)
       if (enter) {
         let cost = leaveCost + enter.length * 2 - Math.max(0, Math.min(-dDelta, enter.length))
         if (!fix || fix.cost > cost && !fix.context)
@@ -1089,7 +1090,7 @@ class ChangeFitter implements Pos.Walker, SliceWalker {
       if (this.activeContextPos == this.pos) {
         let top = this.activeContext?.parent || null
         for (let cx = top, i = 1; cx; cx = cx.parent, i++) {
-          if (this.schema.canContain(level.tag.type, cx.node.type)) {
+          if (this.schema.canContain(level.type, cx.node.type)) {
             let cost = leaveCost + i * 2 - Math.max(0, Math.min(-dDelta, i))
             if (!fix || fix.cost > cost || !fix.context) {
               let enter: Plot.Tag[] = []
@@ -1112,9 +1113,8 @@ class ChangeFitter implements Pos.Walker, SliceWalker {
     }
     for (let wrapper of fix.enter) {
       this.patch(0, wrapper)
-      this.stack.flags &= ~FitFlag.NeedsChild
-      this.stack = new FitLevel(wrapper, this.stack)
-      this.stack.flags |= FitFlag.Synthetic
+      this.top.flags &= ~FitFlag.NeedsChild
+      this.stack.push(new FitLevel(wrapper.type, FitFlag.Synthetic))
       this.stackDelta++
     }
     return true
@@ -1123,29 +1123,29 @@ class ChangeFitter implements Pos.Walker, SliceWalker {
   // Force the current depth and context back to that of the old doc
   // at this position.
   syncToContext(context: Pos) {
-    let cur = [], sync = []
-    for (let l = this.stack as FitLevel | null; l; l = l.next) cur.push(l)
-    cur.reverse()
+    let sync = []
     for (let level: Pos.Plot | null = context.parent; level; level = level.parent) sync.push(level.node.tag)
     sync.reverse()
-    while (cur.length > sync.length) { this.insertClose(); cur.pop() }
-    for (let d = 1; d < Math.min(sync.length, cur.length); d++) {
-      if (!this.schema.sharesContent(sync[d].type, cur[d].tag.type)) {
-        while (cur.length > d) { this.insertClose(); cur.pop() }
+    let depth = this.stack.length
+    while (depth > sync.length) { this.insertClose(); depth-- }
+    for (let d = 1; d < Math.min(sync.length, depth); d++) {
+      if (!this.schema.sharesContent(sync[d].type, this.stack[d].type)) {
+        while (depth > d) { this.insertClose(); depth-- }
         break
       }
     }
-    for (let i = cur.length; i < sync.length; i++) {
+    for (let i = depth; i < sync.length; i++) {
       let tag = sync[i]
-      this.stack = new FitLevel(tag, this.stack)
+      this.stack.push(new FitLevel(tag.type))
       this.patch(0, tag)
     }
   }
 
   insertClose() {
-    if (this.stack.flags & FitFlag.NeedsChild) this.patch(0, this.schema.createDefault(this.stack.tag.type), Plot.End)
+    let {top} = this
+    if (top.flags & FitFlag.NeedsChild) this.patch(0, this.schema.createDefault(top.type), Plot.End)
     else this.patch(0, Plot.End)
-    this.stack = this.stack.next!
+    this.stack.pop()
   }
 
   // Emit a patch that deletes `length` tokens at `this.pos` and
@@ -1169,8 +1169,8 @@ class ChangeFitter implements Pos.Walker, SliceWalker {
       this.doubleDeleteDelta--
       this.patch(1)
     } else if (this.fit(tag)) {
-      this.stack.flags &= ~FitFlag.NeedsChild
-      this.stack = new FitLevel(tag, this.stack)
+      this.top.flags &= ~FitFlag.NeedsChild
+      this.stack.push(new FitLevel(tag.type))
       if (inserting) this.stackDelta++
     } else {
       this.patch(1)
@@ -1184,10 +1184,11 @@ class ChangeFitter implements Pos.Walker, SliceWalker {
     if (this.doubleDeleteDelta < 0) {
       this.doubleDeleteDelta++
       this.patch(1)
-    } else if (this.stack.next) {
-      if (this.stack.flags & FitFlag.NeedsChild) this.patch(0, this.schema.createDefault(this.stack.tag.type))
-      this.stack = this.stack.next
-      if (inserting) this.stackDelta++
+    } else if (this.stack.length > 1) {
+      let {top} = this
+      if (top.flags & FitFlag.NeedsChild) this.patch(0, this.schema.createDefault(top.type))
+      this.stack.pop()
+      if (inserting) this.stackDelta--
     } else {
       this.patch(1)
     }
@@ -1197,7 +1198,7 @@ class ChangeFitter implements Pos.Walker, SliceWalker {
   // Try to insert a node at the current position.
   insert(node: Node) {
     if (this.fit(node.tag))
-      this.stack.flags &= ~FitFlag.NeedsChild
+      this.top.flags &= ~FitFlag.NeedsChild
     else
       this.patch(node.length)
     this.pos += node.length
@@ -1221,14 +1222,13 @@ class ChangeFitter implements Pos.Walker, SliceWalker {
   // change set that starts from the document after the input change
   // set, containing the patch.
   finish(): ChangeSet | null {
-    while (this.stack.next || (this.stack.flags && FitFlag.NeedsChild)) {
-      if (this.stack.flags & FitFlag.NeedsChild) {
-        this.patch(0, this.schema.createDefault(this.stack.tag.type))
-        this.stack.flags &= ~FitFlag.NeedsChild
-      } else {
-        this.patch(0, Plot.End) 
-       this.stack = this.stack.next!
+    for (let d = this.stack.length - 1; d >= 0; d--) {
+      let level = this.stack[d]
+      if (level.flags & FitFlag.NeedsChild) {
+        this.patch(0, this.schema.createDefault(level.type))
+        level.flags &= ~FitFlag.NeedsChild
       }
+      if (d) this.patch(0, Plot.End)
     }
     if (!this.patches.length) return null
     let sections: number[] = [], data: SectionData[] = [], pos = 0
@@ -1505,7 +1505,7 @@ function placeChange(doc: Plot.Doc, from: Pos, to: Pos, tokens: readonly Token[]
 function placeDeletion(doc: Plot.Doc, from: Pos, to: Pos) {
   let toDepth = to.depth
   let replFrom = from.pos, replTo = to.pos
-  
+
   // Walk up the contexts (catching up on cxTo whenever depth reaches
   // its depth), tracking whether there is any content between the
   // current depth's start/end and from/to by counting tokens.
