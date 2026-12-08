@@ -143,13 +143,20 @@ function detachedDoc() {
   return _detachedDoc || (_detachedDoc = document.implementation.createHTMLDocument("title"))
 }
 
+let policy: any = null
+
 function maybeWrapTrusted(html: string): string {
   let trustedTypes = (window as any).trustedTypes
   if (!trustedTypes) return html
   // With the require-trusted-types-for CSP, Chrome will block
   // innerHTML, even on a detached document. This wraps the string in
   // a way that makes the browser allow us to use its parser again.
-  return trustedTypes.createPolicy("detachedDocument", {createHTML: (s: string) => s}).createHTML(html)
+  if (!policy) {
+    if (policy = trustedTypes.defaultPolicy)
+      try { return policy.createHTML(html) } catch {}
+    policy = trustedTypes.createPolicy("WordgardDetachedDocument", {createHTML: (s: string) => s})
+  }
+  return policy.createHTML(html)
 }
 
 function readHTML(html: string) {
