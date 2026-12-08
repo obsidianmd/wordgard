@@ -153,8 +153,12 @@ function maybeWrapTrusted(html: string): string {
 }
 
 function readHTML(html: string) {
-  let metas = /^(\s*<meta [^>]*>)*/.exec(html)
+  let metas = /^(\s*<meta [^>]*>)*/i.exec(html), m
   if (metas) html = html.slice(metas[0].length)
+  while (m = /<(?:html|body|\/head)\b[^>]*>\n?/.exec(html))
+    html = html.slice(m.index + m[0].length)
+  let suffix = /\n?<\/(?:html|body)>/.exec(html)
+  if (suffix) html = html.slice(0, suffix.index)
   let elt = detachedDoc().createElement("div")
   let firstTag = /<([a-z][^>\s]+)/i.exec(html), wrap
   if (wrap = firstTag && wrapMap[firstTag[1].toLowerCase()])
