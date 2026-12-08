@@ -478,7 +478,7 @@ export function doPaste(
       event.clipboardData!.setData("text/html", html)
       event.clipboardData!.setData("text/plain", text)
     }
-    if (wg.state.facet(pasteHandler).some(h => h(wg, event!, slice || Slice.empty, text, html)))
+    if (wg.state.facet(pasteHandler).some(h => h(wg, event!, slice || Slice.empty, html, text)))
       return
   }
   if (slice) {
