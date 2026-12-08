@@ -140,4 +140,13 @@ describe("PointSet", () => {
     ist(set.at(10, v => v.name == "a"), V.a)
     ist(set.at(10, v => v.name == "b"), V.b)
   })
+
+  it("a cursor repeats points precisely at the target side after goto", () => {
+    let cur = PointSet.create<V>([[V.a, 2], [V.b, 2]]).cursor(2, 0)
+    ist(cur.value!.name, "a")
+    cur.next()
+    ist(cur.value!.name, "b")
+    cur.goto(2, 0)
+    ist(cur.value!.name, "a")
+  })
 })
