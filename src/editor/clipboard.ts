@@ -1,5 +1,5 @@
 import {Slice, Leaf, Plot, Node, Pos, serialize, parse, Token} from "wordgard/doc"
-import {GardState} from "wordgard/state"
+import {GardState, trustedHTML} from "wordgard/state"
 import browser from "./browser"
 import {isElt} from "./dom"
 
@@ -143,22 +143,6 @@ function detachedDoc() {
   return _detachedDoc || (_detachedDoc = document.implementation.createHTMLDocument("title"))
 }
 
-let policy: any = null
-
-function maybeWrapTrusted(html: string): string {
-  let trustedTypes = (window as any).trustedTypes
-  if (!trustedTypes) return html
-  // With the require-trusted-types-for CSP, Chrome will block
-  // innerHTML, even on a detached document. This wraps the string in
-  // a way that makes the browser allow us to use its parser again.
-  if (!policy) {
-    if (policy = trustedTypes.defaultPolicy)
-      try { return policy.createHTML(html) } catch {}
-    policy = trustedTypes.createPolicy("WordgardDetachedDocument", {createHTML: (s: string) => s})
-  }
-  return policy.createHTML(html)
-}
-
 function readHTML(html: string) {
   let metas = /^(\s*<meta [^>]*>)*/i.exec(html), m
   if (metas) html = html.slice(metas[0].length)
@@ -170,7 +154,7 @@ function readHTML(html: string) {
   let firstTag = /<([a-z][^>\s]+)/i.exec(html), wrap
   if (wrap = firstTag && wrapMap[firstTag[1].toLowerCase()])
     html = wrap.map(n => "<" + n + ">").join("") + html + wrap.map(n => "</" + n + ">").reverse().join("")
-  elt.innerHTML = maybeWrapTrusted(html)
+  elt.innerHTML = trustedHTML(html)
   if (wrap) for (let i = 0; i < wrap.length; i++) elt = elt.querySelector(wrap[i]) || elt
   return elt
 }

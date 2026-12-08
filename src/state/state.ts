@@ -2,27 +2,12 @@ import {Schema, Plot, Node, Pos, parse, SchemaError, ValidationError} from "word
 import {SelectionType, GardSelection, wordAt, cursorAtStart} from "./selection"
 import {Transaction, resolveTransaction, asArray} from "./transaction"
 import {TextblockMap} from "./textblock"
+import {readHTML} from "./html"
 import {debugString} from "./debug"
 
 let nextID = 0
 
 const none: readonly any[] = []
-
-function readHTML(html: string): HTMLElement {
-  if (typeof document != "object" || !document.implementation)
-    throw new Error("Trying to parse an HTML string in a non-browser context.")
-  let detachedDoc = document.implementation.createHTMLDocument("title")
-  let trustedTypes = (window as any).trustedTypes
-  if (trustedTypes) {
-    // With the require-trusted-types-for CSP, Chrome will block
-    // innerHTML, even on a detached document. This wraps the string in
-    // a way that makes the browser allow us to use its parser again.
-    html = trustedTypes.createPolicy("detachedDocument", {createHTML: (s: string) => s}).createHTML(html)
-  }
-  let elt = detachedDoc.createElement("div")
-  elt.innerHTML = html
-  return elt
-}
 
 function readDoc(schema: Schema, doc?: DocSource): Plot.Doc {
   if (!doc) return schema.doc(schema.docTag.type.canBeEmpty ? [] : [
