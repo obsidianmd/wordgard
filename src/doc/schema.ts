@@ -96,6 +96,7 @@ export class Schema {
 
   /// Test whether the given mark is allowed on the given node type.
   markAllowed(mark: Mark.Type, node: Node.Type) {
+    if (node == Leaf.Text && !mark.spanning) return false
     let target = this.markTarget.get(mark)
     return target ? this.matchNode(node, target) : false
   }
