@@ -27,7 +27,7 @@ function mk(doc: Plot.Doc, changes: readonly ChangeData[]) {
 
 const IDs = Mark.Type.define<readonly string[]>("IDs", {
   set: {compare: (a, b) => a < b ? -1 : a > b ? 1 : 0},
-  shape: {attribute: "data-tags", value: v => v.join(" ")}
+  shape: {element: "id-mark", attributes: v => ({"data-ids": v.join(" ")})}
 })
 let idSchema = Schema.define([Doc, Paragraph, IDs, Strong, Link]), ids = builder(IDs), idDoc = builder(idSchema)
 
