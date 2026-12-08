@@ -62,70 +62,53 @@ class Builder implements Pos.Walker, SliceWalker {
   }
 }
 
-const enum ModType { Set, Remove, Update }
+// Used to represent the absence of the mark in SetMark (can't use a
+// value like null because that may be a valid mark value)
+const Clear = {}
 
-class SetMark {
-  constructor(readonly mark: Mark) {}
-
-  get type() { return this.mark.type }
-
-  get tag(): ModType.Set { return ModType.Set }
-
-  eq(other: Modification) { return other.tag == ModType.Set && other.mark.eq(this.mark) }
-
-  apply(marks: Mark.Set) { return this.mark.addToSet(marks) }
-
-  toString() { return "+" + this.mark }
+function cmpValue(a: any, b: any) {
+  return a === Clear || b === Clear ? a === b : compareDeep(a, b)
 }
 
-class RemoveMark {
-  constructor(readonly type: Mark.Type) {}
-
-  get tag(): ModType.Remove { return ModType.Remove }
-
-  eq(other: Modification) { return other.tag == ModType.Remove && other.type == this.type }
-
-  apply(marks: Mark.Set) { return this.type.removeFromSet(marks) }
-
-  toString() { return "-" + this.type.name }
-}
-
-class UpdateMark<T> {
+class Modification {
   constructor(
-    readonly type: Mark.Type<readonly T[]>,
-    // Plus and minus don't overlap
-    readonly plus: readonly T[],
-    readonly minus: readonly T[]
+    readonly type: Mark.Type<unknown>,
+    // For set-valued marks, rem and add are non-overlapping arrays
+    // of values removed and added. For regular marks, they are the
+    // removed value (or `Clear` if no value was removed) and the
+    // value that replaces it (or `Clear` when removing). Only one
+    // side can hold `Clear`.
+    readonly rem: any,
+    readonly add: any
   ) {}
 
-  get tag(): ModType.Update { return ModType.Update }
-
   eq(other: Modification) {
-    return other.tag == ModType.Update && other.type == this.type &&
-      compareDeep(this.plus, other.plus) && compareDeep(this.minus, other.minus)
+    return other.type == this.type &&
+      cmpValue(this.add, other.add) && cmpValue(this.rem, other.rem)
   }
 
   apply(marks: Mark.Set) {
-    if (this.minus.length) marks = this.type.of(this.minus).removeFromSet(marks)
-    if (this.plus.length) marks = this.type.of(this.plus).addToSet(marks)
-    return marks
+    if (this.type.set) {
+      if (this.rem.length) marks = this.type.of(this.rem).removeFromSet(marks)
+      if (this.add.length) marks = this.type.of(this.add).addToSet(marks)
+      return marks
+    } else {
+      return this.add === Clear ? this.type.of(this.rem).removeFromSet(marks) : this.type.of(this.add).addToSet(marks)
+    }
   }
 
-  toString() { return (this.plus.length ? `+${this.plus}` : "") + (this.minus.length ? `-${this.minus}` : "") }
+  toString() {
+    return ((this.type.set ? this.add.length : this.add !== Clear) ? `+${this.type.of(this.add)}` : "") +
+      ((this.type.set ? this.rem.length : this.rem != Clear) ? `-${this.type.of(this.rem)}` : "")
+  }
 }
-
-type Modification = SetMark | RemoveMark | UpdateMark<unknown>
 
 function applyModifications(modifications: readonly Modification[], marks: Mark.Set, type: Node.Type) {
   return modifications.reduce((marks, mod) => mod.apply(marks), marks)
 }
 
-function invertModifications(mods: readonly Modification[], marks: Mark.Set): readonly Modification[] {
-  return mods.map(mod => {
-    if (mod.tag == ModType.Update) return new UpdateMark(mod.type, mod.minus, mod.plus)
-    let known = mod.type.isInSet(marks)
-    return known ? new SetMark(known) : new RemoveMark(mod.type)
-  })
+function invertModifications(mods: readonly Modification[]): readonly Modification[] {
+  return mods.map(mod => new Modification(mod.type, mod.add, mod.rem))
 }
 
 function combineModifications(a: null | readonly Modification[], b: null | readonly Modification[]): null | readonly Modification[] {
@@ -136,19 +119,22 @@ function combineModifications(a: null | readonly Modification[], b: null | reado
     let match = result.findIndex(m => m.type == mod.type)
     if (match < 0) {
       result.push(mod)
-    } else if (mod.tag == ModType.Update) {
-      let other = result[match] as UpdateMark<unknown>, set = mod.type.set!
-      let plus = addSet(mod.plus, other.plus, set)
-      let minus = addSet(mod.minus, other.minus, set)
+      continue
+    }
+    let other = result[match], {set} = mod.type
+    if (set) {
+      let plus = addSet(mod.add, other.add, set)
+      let minus = addSet(mod.rem, other.rem, set)
       let shared = plus.filter(p => minus.some(m => set(p, m) == 0))
       if (shared.length) {
         plus = subtractSet(plus, shared, set)
         minus = subtractSet(minus, shared, set)
       }
-      if (plus.length || minus.length) result[match] = new UpdateMark(mod.type, plus, minus)
+      if (plus.length || minus.length) result[match] = new Modification(mod.type, minus, plus)
       else result.splice(match, 1)
     } else {
-      result[match] = mod
+      if (other.rem === Clear && mod.add === Clear) result.splice(match, 1)
+      else result[match] = new Modification(mod.type, other.rem, mod.add)
     }
   }
   return result.length ? result : null
@@ -161,13 +147,15 @@ function transformModifications(mods: null | readonly Modification[], over: null
   if (!mods || !over) return mods
   let result: Modification[] = []
   scan: for (let mod of mods) {
-    let match = over.find(m => m.type == mod.type)
-    if (!match) {
+    let other = over.find(m => m.type == mod.type), {set} = mod.type
+    if (!other) {
       result.push(mod)
-    } else if (mod.tag == ModType.Update && match.tag == ModType.Update) {
-      let plus = subtractSet(subtractSet(mod.plus, match.plus, mod.type.set!), match.minus, mod.type.set!)
-      let minus = subtractSet(subtractSet(mod.minus, match.plus, mod.type.set!), match.minus, mod.type.set!)
-      if (plus.length || minus.length) result.push(new UpdateMark(mod.type, plus, minus))
+    } else if (set) {
+      let plus = subtractSet(subtractSet(mod.add, other.add, set), other.rem, set)
+      let minus = subtractSet(subtractSet(mod.rem, other.add, set), other.rem, set)
+      if (plus.length || minus.length) result.push(new Modification(mod.type, minus, plus))
+    } else if (mod.add !== Clear && other.add === Clear && !compareDeep(mod.add, other.rem)) {
+      result.push(mod)
     }
   }
   return result.length ? result : null
@@ -193,26 +181,18 @@ function applyModsToSlice(tokens: readonly Token[], mods: readonly Modification[
 }
 
 function modificationToJSON(m: Modification): ModificationJSON {
-  if (m.tag == ModType.Set) return {set: m.type.name, value: m.mark.value}
-  if (m.tag == ModType.Remove) return {remove: m.type.name}
-  let result: {modify: string, plus?: readonly any[], minus?: readonly any[]} = {modify: m.type.name}
-  if (m.plus.length) result.plus = m.plus
-  if (m.minus.length) result.minus = m.minus
-  return result
+  let json: ModificationJSON = {mark: m.type.name}
+  if (m.type.set ? m.rem.length : m.rem !== Clear) json.rem = m.rem
+  if (m.type.set ? m.add.length : m.add !== Clear) json.add = m.add
+  return json
 }
 
 function modificationFromJSON(schema: Schema, json: ModificationJSON): Modification {
-  let {set, remove, modify} = json as any, markName = set || remove || modify
-  if (typeof markName != "string") throw new ValidationError("Invalid modification JSON")
-  let mark = schema.getMark(markName)
-  if (!mark) throw new ValidationError(`Unknown mark ${mark}`)
-  if (set) return new SetMark(mark.of(validate(mark.spec.validate, (json as any).value)))
-  if (remove) return new RemoveMark(mark)
-  let {plus, minus} = json as any
-  if (!mark.set || plus && !Array.isArray(plus) || minus && !Array.isArray(minus))
+  let {mark} = json, type: Mark.Type | undefined
+  if (typeof mark != "string" || !(type = schema.getMark(mark)))
     throw new ValidationError("Invalid modification JSON")
-  return new UpdateMark(mark as any, plus ? validate(mark.spec.validate, plus) : [],
-                        minus ? validate(mark.spec.validate, minus) : [])
+  return new Modification(type, "rem" in json ? validate(type.spec.validate, json.rem) : type.set ? none : Clear,
+                          "add" in json ? validate(type.spec.validate, json.add) : type.set ? none : Clear)
 }
 
 function isNatNum(value: any): value is number {
@@ -345,7 +325,7 @@ export class ChangeSet {
         if (!Array.isArray(elt) || elt.length != 2 || !isNatNum(elt[0]) || !Array.isArray(elt[1]))
           throw new ValidationError("Invalid ChangeSet JSON")
         let [len, val] = elt
-        if (val.length && typeof val[0] == "object" && ("set" in val[0] || "remove" in val[0] || "modify" in val[0])) {
+        if (val.length && typeof val[0] == "object" && "mark" in val[0]) {
           sections.push(len, -2)
           data.push(val.map(m => modificationFromJSON(schema, m)))
         } else {
@@ -403,18 +383,7 @@ export class ChangeSet {
         addSection(sections, data, ins, len, doc.slice(pos, pos + len))
       } else {
         let mods = this.data[i] as readonly Modification[] | null
-        let at = pos, end = pos + len
-        if (mods) doc.iterate(pos, end, (node, nodePos) => {
-          if (node.isLeaf || nodePos >= pos && nodePos < end) {
-            let [from, to] = node.isText
-              ? [Math.max(at, nodePos), Math.min(end, nodePos + node.length)]
-              : [nodePos, nodePos + 1]
-            if (at < from) addSection(sections, data, from - at, -1, null)
-            addSection(sections, data, to - from, -2, invertModifications(mods!, node.tag.marks))
-            at = to
-          }
-        })
-        if (at < end) addSection(sections, data, end - at, -1, null)
+        addSection(sections, data, len, mods ? -2 : -1, mods && invertModifications(mods))
       }
       pos += len
     }
@@ -738,9 +707,7 @@ export namespace ChangeSet {
   export type TrackMode = "before" | "after" | "around"
 }
 
-type ModificationJSON = {set: string, value: any} |
-  {remove: string} |
-  {modify: string, plus?: readonly any[], minus?: readonly any[]}
+type ModificationJSON = {mark: string, rem?: any, add?: any}
 
 function sliceLen(tokens: readonly Token[]) {
   return tokens.reduce((l, e) => l + (e.tokenType == Token.Type.Node ? e.length : 1), 0)
@@ -802,9 +769,9 @@ function createPrecise(doc: Plot.Doc, changes: readonly ChangeSet.Change[], corr
               plus = subtractSet(add.value as any[], has.value as any[], add.type.set)
               if (!plus.length) return false
             }
-            section(from, to, -2, [new UpdateMark(add.type as any, plus, none)])
+            section(from, to, -2, [new Modification(add.type, none, plus)])
           } else if (!has || !has.eq(add)) {
-            section(from, to, -2, [new SetMark(add)])
+            section(from, to, -2, [new Modification(add.type, has ? has.value : Clear, add.value)])
           }
           return true
         })
@@ -816,10 +783,11 @@ function createPrecise(doc: Plot.Doc, changes: readonly ChangeSet.Change[], corr
             if (!has) return false
             let left = (remove.value as any[]).filter(a => (has.value as any[]).some(b => remove.type.set!(a, b) == 0))
             if (!left.length) return false
-            section(from, to, -2, [new UpdateMark(remove.type as any, none, left)])
+            section(from, to, -2, [new Modification(remove.type as any, left, none)])
           } else {
-            if (!remove.isInSet(node.tag.marks)) return false
-            section(from, to, -2, [new RemoveMark(remove.type)])
+            let is = remove.isInSet(node.tag.marks)
+            if (!is) return false
+            section(from, to, -2, [new Modification(remove.type, is.value, Clear)])
           }
           return true
         })

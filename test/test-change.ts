@@ -399,6 +399,15 @@ describe("ChangeSet", () => {
       ist(ch1.compose(ch2).apply(d), ch2.apply(d2), eq)
     })
 
+    it("works when a mark is replaced then deleted", () => {
+      let d = doc(p(a("y", "abc")))
+      let chA = ChangeSet.create(d, {from: 1, to: 4, add: Link.of("x")})
+      let dA = chA.apply(d)
+      let chB = ChangeSet.create(dA, {from: 1, to: 4, remove: Link.of("y")})
+      let composed = chA.compose(chB)
+      ist(composed.apply(d), chB.apply(dA), eq)
+    })
+
     it("is associative", () => {
       for (let i = 0; i < 250; i++) {
         let d0 = rDoc(20), c1 = rChange(d0, 3)
@@ -553,6 +562,17 @@ describe("ChangeSet", () => {
         let docBA = mapped.a.apply(chB.apply(doc))
         ist(docAB, docBA, eq)
       }
+    })
+
+    it("handles a mark being replaced and deleted", () => {
+      let d = doc(p(a("y", "abc")))
+      let chA = ChangeSet.create(d, {from: 1, to: 4, add: Link.of("x")})
+      let chB = ChangeSet.create(d, {from: 1, to: 4, remove: Link.of("y")})
+
+      let tr1 = ChangeSet.transform(d, chA, chB)
+      ist(tr1.a.apply(chB.apply(d)), tr1.b.apply(chA.apply(d)), eq)
+      let tr2 = ChangeSet.transform(d, chB, chA)
+      ist(tr2.b.apply(chB.apply(d)), tr2.a.apply(chA.apply(d)), eq)
     })
   })
 
