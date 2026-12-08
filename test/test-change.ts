@@ -148,10 +148,10 @@ describe("ChangeSet", () => {
   describe("fit", () => {
     it("can handle overlapping conflicting changes", () => {
       let d = doc(p("abc"), p("def"))
-      let ch = ChangeSet.merge(d, [
+      let ch = ChangeSet.create(d, {merge: [
         [{from: 0, insert: [open(blockquote())]}, {from: 5, insert: [close]}],
         {from: 4, to: 6, fit: []}
-      ])
+      ]})
       ist(ch.apply(d), doc(blockquote(p("abc"), p("def"))), eq)
     })
 
@@ -285,10 +285,10 @@ describe("ChangeSet", () => {
 
     it("wraps text at the top level in a textblock", () => {
       let d = doc(p("ab"), p("cd"))
-      ist(ChangeSet.create(d, [
+      ist(ChangeSet.create(d, {merge: [
         {from: 0, fit: toks("..")},
         {from: 8, fit: toks("..")},
-      ]).apply(d), doc(p(".."), p("ab"), p("cd"), p("..")), eq)
+      ]}).apply(d), doc(p(".."), p("ab"), p("cd"), p("..")), eq)
     })
 
     it("moves block insertions out of textblocks", () => {

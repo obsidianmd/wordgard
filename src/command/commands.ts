@@ -248,7 +248,7 @@ export const setTextblockType: Command.Pure<Plot.Tag> = ({state}, tag) => {
     }
   }
   if (!changes.length) return false
-  return autoJoinBlocks(state, {changes, scrollIntoView: true, userEvent: "settype"})
+  return autoJoinBlocks(state, {changes: {correct: changes}, scrollIntoView: true, userEvent: "settype"})
 }
 
 /// Try to unwrap blocks around the selection. The second argument, if
@@ -268,7 +268,7 @@ export const unwrapBlock: Command.Pure<Node.Query | null> = ({state}, query) => 
   }
   if (!targets.length) return false
   return autoJoinBlocks(state, {
-    changes: ChangeSet.merge(state.doc, changes),
+    changes: {merge: changes},
     scrollIntoView: true,
     userEvent: "unwrap"
   })
@@ -286,7 +286,7 @@ export const wrapBlock: Command.Pure<Plot.Tag> = ({state}, wrapper) => {
     lastTo = range.to.pos
   }
   if (!changes.length) return false
-  return autoJoinBlocks(state, {changes: ChangeSet.merge(state.doc, changes), scrollIntoView: true, userEvent: "wrap"})
+  return autoJoinBlocks(state, {changes: {merge: changes}, scrollIntoView: true, userEvent: "wrap"})
 }
 
 /// If the selection is in a block of the given type, unwap it.

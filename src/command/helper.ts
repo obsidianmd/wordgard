@@ -208,7 +208,7 @@ export function joinBackward(state: GardState): Transaction.Spec | false {
     pos--
   }
   let {schema} = state.doc
-  let changes = [
+  let changes: ChangeSet.Spec[] = [
     joinBlocks(state.doc.resolve(pos - 1).parent, block),
     clearNonFitting(schema, block, before.type)
   ]
@@ -217,10 +217,9 @@ export function joinBackward(state: GardState): Transaction.Spec | false {
       from: pos - before.length, to: pos - before.length + 1,
       insert: [schema.withMarksFrom(before.tag, target.tag)]
     })
-  let changeSet = ChangeSet.merge(state.doc, changes)
   return {
-    changes: changeSet,
-    selection: GardSelection.cursor(changeSet.mapPos(head.pos), -1),
+    changes: {merge: changes},
+    selection: (cx, changeSet) => GardSelection.cursor(changeSet.mapPos(head.pos), -1),
     scrollIntoView: true,
     userEvent: "join.backward"
   }
@@ -283,7 +282,7 @@ export function joinForward(state: GardState): Transaction.Spec | false {
       insert: [schema.withMarksFrom(target.tag, after.tag)]
     })
   return {
-    changes: ChangeSet.merge(state.doc, changes),
+    changes: {merge: changes},
     scrollIntoView: true,
     userEvent: "join.forward"
   }
@@ -434,11 +433,11 @@ export function selectedTextblocks(state: GardState) {
 
 /// Remove all content in `node` that is not allowed to appear in
 /// `type`.
-export function clearNonFitting(schema: Schema, node: Pos.Plot, type: Plot.Type): readonly ChangeSet.Change[] {
+export function clearNonFitting(schema: Schema, node: Pos.Plot, type: Plot.Type): ChangeSet.Change[] {
   let changes: ChangeSet.Change[] = []
   for (let i = 0, pos = node.start; i < node.content.length; i++) {
     let child = node.content[i], end = pos + child.length
-    if (!schema.canContain(type, child.type)) changes.push({from: pos, to: end, fit: []})
+    if (!schema.canContain(type, child.type)) changes.push({from: pos, to: end})
     pos = end
   }
   return changes
@@ -626,7 +625,7 @@ export function doUnwrapBlock(block: Pos.Plot, from?: number, to?: number): Chan
       }
     }
   }
-  return changes
+  return {correct: changes}
 }
 
 /// Join two adjacent (only separated by first a sequence of block end

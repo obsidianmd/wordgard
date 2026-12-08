@@ -179,14 +179,14 @@ export abstract class GardSelection {
   /// range, and deleting any other ranges.
   replaceWith(content: wgNode | readonly Token[] | Slice): ChangeSet.Spec {
     if (!(content instanceof Slice) && !Array.isArray(content)) content = [content as any as wgNode]
-    let changes: ChangeSet.Change[] = []
+    let changes: ChangeSet.Spec[] = []
     for (let {from, to} of this.ranges) {
       if (from == this.from && to == this.to)
         changes.push({from, to, fit: content as Slice | readonly Token[]})
       else if (from != to)
         changes.push({from, to})
     }
-    return changes
+    return {merge: changes}
   }
 
   /// Find a normal selection at the start of the document or the

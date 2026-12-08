@@ -247,12 +247,12 @@ export const tableDropHandler = Wordgard.dropHandler.of((wg, _event, pos, move, 
   let tr = handleTablePaste(wg.state, slice, pos)
   if (!tr) return false
   if (move) {
-    let clear: ChangeSet.Change[] = []
+    let clear: ChangeSet.Spec[] = []
     wg.state.doc.iterate(move.from, move.to, (node, pos) => {
       if (wg.state.schema.matchNode(node.type, Node.Group.TableCell))
         clear.push({from: pos + 1, to: pos + node.length - 1, fit: []})
     })
-    let tr2 = wg.state.update(Transaction.merge(wg.state, tr, {changes: clear}))
+    let tr2 = wg.state.update(Transaction.merge(wg.state, tr, {changes: {merge: clear}}))
     wg.dispatch(tr2)
   } else {
     wg.dispatch(tr)

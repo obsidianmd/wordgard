@@ -57,7 +57,7 @@ export class InputRule {
         if (!range) return null
         changes.push(wrapBlockRange(range, wrapper))
         return autoJoinBlocks(state, {
-          changes: ChangeSet.merge(state.doc, changes),
+          changes: {merge: changes},
           annotations: history.isolate.of(true)
         })
       },

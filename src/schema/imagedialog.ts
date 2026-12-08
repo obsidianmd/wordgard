@@ -144,7 +144,7 @@ function finishInsertImage(wg: Wordgard, form: HTMLFormElement | null) {
   if (data.get("size")) marks = ImageSize.of(Number(data.get("size") as string)).addToSet(marks)
   let tag = type == "inline" ? Image.of(src, marks) : cap ? CaptionedFigure.of(src, marks) : Figure.of(src, marks)
 
-  let change: ChangeSet.Change
+  let change: ChangeSet.Spec
   if (sel.from.parent.type == CaptionedFigure && sel.to.parent.start == sel.from.parent.start) {
     // Replacing a captioned figure
     change = {from: sel.from.parent.before, to: sel.from.parent.after, fit: [tag]}

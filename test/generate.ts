@@ -182,5 +182,5 @@ function scanBlocks<T>(doc: Plot.Doc, f: (node: Plot, pos: number, parent: Plot,
 export function rChange(doc: Plot.Doc, parts = 1) {
   let specs: ChangeSet.Spec[] = []
   for (let i = 0; i < parts; i++) specs.push(rChangeSpec(doc))
-  return ChangeSet.merge(doc, specs)
+  return ChangeSet.create(doc, {merge: specs})
 }
