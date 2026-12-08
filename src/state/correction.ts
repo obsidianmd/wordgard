@@ -10,41 +10,20 @@ const enum CorrectionEvent {
 
 type PlanElt = {node: Pos.Node, correction: Correction}
 
-function scanChanges(changes: ChangeSet, doc: Plot.Doc, corrections: readonly Correction[]) {
+function scanChanges(changes: ChangeSet, docA: Plot.Doc, docB: Plot.Doc, corrections: readonly Correction[]) {
   let buckets: Correction[][] = [[], [], []], [childList, content, marks] = buckets
   for (let c of corrections) buckets[c.event].push(c)
+  let newNode = childList.concat(content).concat(marks)
 
   let plan: PlanElt[] = []
-  let queried: Set<number> = new Set, newNode = childList.concat(content)
-  let updateWalker: Pos.Walker | undefined, {schema} = doc
-  let checkMarks = (node: Node, pos: number, parent: Pos.Plot, index: number) => {
-    for (let correction of marks) if (schema.matchNode(node.type, correction.query))
-      plan.push({node: Pos.Node.create(parent, node, pos, index), correction})
-  }
-  if (marks.length) updateWalker = {
-    enterPlot: checkMarks,
-    skip(node: Node, pos: number, parent: Pos.Plot, index: number) {
-      // Back up to the start of the node
-      if (node.isText && !parent.content.includes(node)) {
-        for (let off = parent.start, i = 0;; i++) {
-          let next = parent.content[i], end = off + next.length
-          if (end > pos) {
-            node = next
-            pos = off
-            break
-          }
-          off = end
-        }
-        if (queried.has(pos)) return
-        queried.add(pos)
-      }
-      checkMarks(node, pos, parent, index)
-    },
-    leavePlot() {}
-  }
+  let matchedContent: Set<number> = new Set, matchedChildList: Set<number> = new Set, inserted: Set<number> = new Set
+  let {schema} = docB
+
   let changeWalker: Pos.Walker = {
     enterPlot(node, pos, parent, index) {
-      queried.add(pos)
+      matchedContent.add(pos)
+      matchedChildList.add(pos)
+      inserted.add(pos)
       this.skip(node, pos, parent, index)
     },
     skip(node, pos, parent, index) {
@@ -53,33 +32,55 @@ function scanChanges(changes: ChangeSet, doc: Plot.Doc, corrections: readonly Co
     },
     leavePlot() {}
   }
+  let markWalker: Pos.Walker | undefined = marks.length ? {
+    enterPlot(node, pos, parent, index) {
+      this.skip(node, pos, parent, index)
+    },
+    skip(node, pos, parent, index) {
+      for (let correction of marks) if (schema.matchNode(node.type, correction.query))
+        plan.push({node: Pos.Node.create(parent, node, pos, index), correction})
+    },
+    leavePlot() {}
+  } : undefined
 
-  let pos = doc.resolve(0)
-  for (let i = 0, {sections} = changes; i < sections.length;) {
+  let posA = docA.resolve(0), posB = docB.resolve(0)
+  for (let i = 0, {sections} = changes, offA = 0; i < sections.length;) {
     let len = sections[i++], ins = sections[i++]
-    if (ins == -1 || ins == -2 && !updateWalker) {
+    if (ins == -2) {
+      offA += len
+      posB = posB.advance(len, markWalker)
+    } else if (ins == -1) {
       if (i == sections.length) break
-      pos = pos.advance(len)
-    } else if (ins == -2) {
-      while (i < sections.length && sections[i + 1] == -2) { len += sections[i++]; i++ }
-      pos = pos.walk(len, updateWalker!)
+      offA += len
+      posB = posB.advance(len)
     } else {
-      while (i < sections.length && sections[i + 1] >= 0) { len += sections[i++]; ins += sections[i++] }
-      let start = pos.pos, end = start + ins
-      for (let checkChildList = childList.length > 0, parent = pos.parent;;) {
-        if (queried.has(parent.start - 1)) break
-        queried.add(parent.start - 1)
-        if (checkChildList) {
-          for (let correction of childList)
-            if (schema.matchNode(parent.type, correction.query)) plan.push({node: parent, correction})
-          if (start >= parent.start && end <= parent.end) checkChildList = false
-        }
-        for (let correction of content)
-          if (schema.matchNode(parent.type, correction.query)) plan.push({node: parent, correction})
-        if (!parent.parent || !content.length && !checkChildList) break
-        parent = parent.parent
+      if (content.length) for (let {parent} = posB;; parent = parent.parent) {
+        if (matchedContent.has(parent.start - 1)) break
+        for (let correction of content) if (schema.matchNode(parent.type, correction.query))
+          plan.push({node: parent, correction})
+        matchedContent.add(parent.start - 1)
+        if (!parent.parent) break
       }
-      pos = pos.walk(ins, changeWalker)
+      let endA = offA + len, endB = posB.pos + ins
+      if (childList.length) {
+        if (posA.pos < offA) posA = posA.advance(offA - posA.pos)
+        let sawNew = false
+        for (let parB = posB.parent, parA: Pos.Plot | null = posA.parent;; parB = parB.parent, parA = parA && parA.parent) {
+          let pos = parB.start - 1
+          if (!matchedChildList.has(pos)) {
+            for (let correction of childList) if (schema.matchNode(parB.type, correction.query))
+              plan.push({node: parB, correction})
+            matchedChildList.add(pos)
+          }
+          if (inserted.has(pos)) sawNew = true
+          if (!parB.parent) break
+          let inChildB = posB.pos > parB.start && endB < parB.end
+          let inChildA = !sawNew && parA && parA.type == parB.type && offA > parA.start && endA < parA.end
+          if (inChildA && inChildB) break
+        }
+      }
+      offA = endA
+      posB = posB.walk(ins, changeWalker)
     }
   }
   return plan
@@ -131,7 +132,7 @@ export class Correction {
     if (!tr.docChanged || tr.annotation(Transaction.remote)) return null
     let plan = planCache.get(tr)
     if (!plan)
-      planCache.set(tr, plan = scanChanges(tr.changes, tr.newDoc, tr.startState.facet(corrections)))
+      planCache.set(tr, plan = scanChanges(tr.changes, tr.startState.doc, tr.newDoc, tr.startState.facet(corrections)))
     let changes: ChangeSet | undefined
     for (let elt of plan) if (elt.correction == this) {
       let change = this.correct(elt.node)
@@ -186,14 +187,14 @@ export class Correction {
   /// need to be made. (This isn't how you normally use corrections,
   /// but can be useful in a situation where you aren't working with
   /// an editor state transaction.)
-  static check(changes: ChangeSet, doc: Plot.Doc, corrections: readonly Correction[]) {
+  static check(changes: ChangeSet, docA: Plot.Doc, docB: Plot.Doc, corrections: readonly Correction[]) {
     if (!corrections.length || changes.empty) return null
-    let plan = scanChanges(changes, doc, corrections), changed: ChangeSet | null = null
+    let plan = scanChanges(changes, docA, docB, corrections), changed: ChangeSet | null = null
     for (let c of corrections) for (let elt of plan) if (elt.correction == c) {
       let change = c.correct(elt.node)
       if (change) {
-        let set = ChangeSet.create(doc, change)
-        changed = changed ? changed.merge(doc, set) : set
+        let set = ChangeSet.create(docB, change)
+        changed = changed ? changed.merge(docB, set) : set
       }
     }
     return changed
