@@ -580,7 +580,7 @@ export class Wordgard {
   /// Perform a paste with the given content. This will run {@link
   /// Wordgard.pasteHandler paste handlers} and, if none handles the
   /// paste, fall back to the default handling.
-  paste(html: string, text?: string) { doPaste(this, html, text || "", null, null) }
+  paste(html: string, text?: string, plain = false) { doPaste(this, html, text || "", null, null, plain) }
 
   /// Facet for custom drop handlers. When the drop is done inside the
   /// editor and should move an existing range, the `move` parameter

@@ -274,7 +274,8 @@ export class InputState {
       Command.dispatch(wg, insertText, {from, to, insert, userEvent: "input.type"})
     } else if (type == "insertFromPaste") {
       let transfer = event.dataTransfer!
-      doPaste(wg, getHTML(transfer), getText(transfer), this.unflushedSelection ? wg.state.selection : range!, null)
+      doPaste(wg, getHTML(transfer), getText(transfer), this.unflushedSelection ? wg.state.selection : range!, null,
+              wg.inputState.shiftKey)
     } else if ((type == "insertReplacementText" || type == "insertFromYank")) {
       let transfer = event.dataTransfer!
       let read = readClipboard(wg.state, getHTML(transfer), getText(transfer), wg.state.sel.head, true)
@@ -466,10 +467,11 @@ function computeHandlers(state: GardState) {
 export function doPaste(
   wg: Wordgard, html: string, text: string,
   targetRange: {from: number, to: number} | null,
-  event: ClipboardEvent | null
+  event: ClipboardEvent | null,
+  plain: boolean
 ) {
   let {from, to} = targetRange || wg.state.selection
-  let slice = readClipboard(wg.state, html, text, wg.state.doc.resolve(from), wg.inputState.shiftKey)
+  let slice = readClipboard(wg.state, html, text, wg.state.doc.resolve(from), plain)
   if (!targetRange) {
     if (!event) {
       event = new ClipboardEvent("paste", {clipboardData: new DataTransfer})
@@ -862,7 +864,7 @@ const baseHandlers: {[e in keyof HTMLElementEventMap]?: (wg: Wordgard, event: HT
   paste(wg, event) {
     let data = event.clipboardData
     if (!data) return false
-    doPaste(wg, getHTML(data), getText(data), null, event)
+    doPaste(wg, getHTML(data), getText(data), null, event, wg.inputState.shiftKey)
     return true
   },
 
