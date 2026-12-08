@@ -143,6 +143,13 @@ describe("ChangeSet", () => {
       let ch = ChangeSet.create(d, {add: Strong, from: 0, to: 1})
       ist(ch.apply(d), doc(p("a")), eq)
     })
+
+    it("preserves marks against a sibling change that deletes them", () => {
+      let d = doc(p(a("/y", "a")))
+      let ch = ChangeSet.create(d, [{from: 1, to: 2, add: Link.of("/x")},
+                                    {from: 1, to: 2, remove: Link.of("/y")}])
+      ist(ch.apply(d), doc(p(a("/x", "a"))), eq)
+    })
   })
 
   describe("fit", () => {

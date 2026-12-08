@@ -134,7 +134,7 @@ function combineModifications(a: null | readonly Modification[], b: null | reado
       else result.splice(match, 1)
     } else {
       if (other.rem === Clear && mod.add === Clear) result.splice(match, 1)
-      else result[match] = new Modification(mod.type, other.rem, mod.add)
+      else if (compareDeep(mod.rem, other.add)) result[match] = new Modification(mod.type, other.rem, mod.add)
     }
   }
   return result.length ? result : null
