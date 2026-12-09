@@ -244,7 +244,7 @@ export const mergeCells: Command.Pure = ({state}) => {
   let movedContent: Node[] = [], changes: ChangeSet.Change[] = []
   for (let i = 1; i < cx.cells.length; i++) {
     let pos = cx.cells[i], node = map.getCell(pos)
-    if (node.content.length && !(node.content[0].isPlot && !node.content[0].content.length))
+    if (node.content.length && !(node.content.length == 1 && node.content[0].isPlot && !node.content[0].content.length))
       movedContent = movedContent.concat(node.content)
     changes.push({from: pos, to: pos + node.length})
   }
