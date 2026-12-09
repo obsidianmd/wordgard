@@ -12,7 +12,7 @@ type DOMElement = Element
 /// schema, but it is possible to pass in a custom set.
 export function parse(schema: Schema, doc: Element | DocumentFragment, options: parse.Options = {}) {
   let top = new NodeContext(schema.docTag, CxFlag.Solid, null)
-  let cx = new ParseContext(schema, options, top)
+  let cx = new ParseContext(schema, ruleSet(schema, options), options, top)
   cx.parseChildren(doc, [], false)
   cx.sync(top)
   return cx.finishNode(cx.top) as Plot.Doc
@@ -35,8 +35,9 @@ export namespace parse {
 
   /// Parse the given DOM structure as a slice.
   export function slice(schema: Schema, doc: Element | DocumentFragment, options: parse.Options = {}) {
-    let top = new NodeContext(guessParent(doc, schema), CxFlag.Solid | CxFlag.OpenStart | CxFlag.OpenEnd, null)
-    let cx = new ParseContext(schema, options, top)
+    let rules = ruleSet(schema, options)
+    let top = new NodeContext(guessParent(doc, schema, rules), CxFlag.Solid | CxFlag.OpenStart | CxFlag.OpenEnd, null)
+    let cx = new ParseContext(schema, rules, options, top)
     cx.parseChildren(doc, [], true)
     cx.sync(top)
     let tokens: Token[] = [], context: Plot.Tag[] = []
@@ -251,13 +252,19 @@ const enum CxFlag {
   Solid = 4,
 }
 
+function ruleSet(schema: Schema, options: parse.Options) {
+  return options.ruleSet || parse.Rule.Set.fromSchema(schema)
+}
+
 class ParseContext {
-  rules: parse.Rule.Set
   open: Map<Plot, CxFlag> = new Map
 
-  constructor(readonly schema: Schema, readonly options: parse.Options, public top: NodeContext) {
-    this.rules = options.ruleSet || parse.Rule.Set.fromSchema(schema)
-  }
+  constructor(
+    readonly schema: Schema,
+    readonly rules: parse.Rule.Set,
+    readonly options: parse.Options,
+    public top: NodeContext
+  ) {}
 
   parseChildren(parent: Element | DocumentFragment, marks: Mark.Set, endOfSlice: boolean,
                 ignore?: string | ((elt: Element) => boolean)) {
@@ -522,8 +529,7 @@ const blockTags = new Set(["address", "article", "aside", "blockquote", "canvas"
                            "h6", "header", "hgroup", "hr", "li", "noscript", "ol", "output", "p", "pre",
                            "section", "table", "tfoot", "ul"])
 
-function guessParent(content: DocumentFragment | Element, schema: Schema) {
-  let rules = parse.Rule.Set.fromSchema(schema)
+function guessParent(content: DocumentFragment | Element, schema: Schema, rules: parse.Rule.Set) {
   let tags: Node.Type[] = [], blocks = 0
   let explore = (node: DOMNode) => {
     if (node.nodeType == 3) {
