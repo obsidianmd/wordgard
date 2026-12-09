@@ -92,7 +92,8 @@ export function readClipboard(state: GardState, html: string, text: string, targ
     let fromWordgard = dom.querySelector("[wg-content=true]")
     slice = parse.slice(state.schema, dom, {
       collapseWhiteSpace: !fromWordgard,
-      isOpen: fromWordgard ? isOpen : (e, tag) => tag.type.isolating ? "" : "start end"
+      isOpen: fromWordgard ? isOpen : (e, tag) => tag.type.isolating ? "" : "start end",
+      ruleSet: state.parseRules
     })
   }
   for (let filter of state.facet(clipboardInputFilter)) slice = filter(slice, state)
