@@ -1,5 +1,5 @@
 import {Wordgard, Widget, Decoration} from "wordgard/editor"
-import {Transaction} from "wordgard/state"
+import {GardState, Transaction} from "wordgard/state"
 import {Leaf} from "wordgard/doc"
 import {Image} from "wordgard/types"
 import {basicBuilders, eq} from "./schema.ts"
@@ -30,6 +30,16 @@ describe("Wordgard", () => {
     wg.dispatch({selection: {anchor: 3}})
     wg.flush()
     ist(updates, 2)
+  })
+
+  it("calls connect on newly loaded plugins", () => {
+    let connected = false
+    let plugin = Wordgard.Plugin.define(wg => ({connect: () => { connected = true }}))
+    let comp = GardState.Compartment.define()
+    let wg = tempEditor(doc(p()), comp.of([]))
+    wg.dispatch({effects: comp.reconfigure(plugin)})
+    wg.flush()
+    ist(connected)
   })
 
   it("allows content attributes to be changed through extensions", () => {

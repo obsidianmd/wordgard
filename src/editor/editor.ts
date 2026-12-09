@@ -293,14 +293,14 @@ export class Wordgard {
   private updatePlugins(update: Wordgard.Update) {
     let specs = update.state.facet(editorPlugin)
     let configChange = specs != update.startState.facet(editorPlugin)
+    let newPlugins: PluginInstance[] | undefined
     if (configChange) {
-      let newPlugins: PluginInstance[] = []
+      newPlugins = []
       for (let spec of [cursorPlugin, ...specs]) {
         let found = this.plugins.findIndex(p => p.spec == spec)
         if (found < 0) {
           let plugin = new PluginInstance(spec)
           newPlugins.push(plugin)
-          if (this.connected) plugin.connect(this)
         } else {
           let plugin = this.plugins[found]
           plugin.mustUpdate = update
@@ -313,7 +313,9 @@ export class Wordgard {
     } else {
       for (let p of this.plugins) p.mustUpdate = update
     }
-    for (let i = 0; i < this.plugins.length; i++) this.plugins[i].update(this)
+    for (let plugin of this.plugins) plugin.update(this)
+    if (newPlugins && this.connected) for (let plugin of newPlugins) plugin.connect(this)
+
     if (update.state.facet(eventHandler) != update.startState.facet(eventHandler))
       this.inputState.ensureHandlers(update.state)
   }
