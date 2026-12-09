@@ -215,7 +215,7 @@ export function joinBackward(state: GardState): Transaction.Spec | false {
   if (!before.content.length && !before.tag.eq(target.tag) && schema.canContain(parent.type, target.type))
     changes.push({
       from: pos - before.length, to: pos - before.length + 1,
-      insert: [schema.withMarksFrom(before.tag, target.tag)]
+      insert: [target.tag]
     })
   return {
     changes: {merge: changes},

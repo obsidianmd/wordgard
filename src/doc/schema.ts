@@ -114,7 +114,7 @@ export class Schema {
   withMarksFrom<T extends Node.Tag>(from: Node.Tag, to: T): T {
     if (!from.marks.length) return to
     let marks = to.marks
-    for (let mark of from.marks) if (this.markAllowed(mark.type, to.type) && (mark.type.set || !mark.isInSet(marks))) {
+    for (let mark of from.marks) if (this.markAllowed(mark.type, to.type) && (mark.type.set || !mark.type.isInSet(marks))) {
       let {keepOnTypeChange} = mark.type.spec
       if (keepOnTypeChange && (keepOnTypeChange === true || keepOnTypeChange(from, to)))
         marks = mark.addToSet(marks)
