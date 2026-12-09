@@ -188,7 +188,7 @@ export class CellSelection extends GardSelection {
     let map = TableMap.get(table.node, table.start)
     let cells = map.cellsInRect(map.rectBetween(anchorCell, headCell))
     return new CellSelection(anchorCell, headCell,
-                             cells.map(pos => ({from: pos + 1, to: map.cellEnd(pos) - 1})),
+                             cells.map(pos => ({from: pos + 1, to: map.cellEnd(pos) - 1})).sort((a, b) => a.from - b.from),
                              cells.indexOf(headCell))
   }
 
