@@ -250,7 +250,7 @@ export class ChangeSet {
   }
 
   /// Returns true if this set makes no changes.
-  get empty() { return this.sections.length == 0 || this.sections.length == 2 && this.sections[1] < 0 }
+  get empty() { return this.sections.length == 0 || this.sections.length == 2 && this.sections[1] == -1 }
 
   /// Compare this change set to another one.
   eq(other: ChangeSet) {
