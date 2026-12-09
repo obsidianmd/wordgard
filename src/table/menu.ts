@@ -147,7 +147,7 @@ export namespace tableMenu {
   /// confirmed.
   export const createTable = Menu.Submenu.define({
     select(state) {
-      return state.schema.has(Table) && !state.sel.head.matchingParent(plot => plot.type == Table.type)
+      return !state.readOnly && state.schema.has(Table) && !state.sel.head.matchingParent(plot => plot.type == Table.type)
     },
     label: tableIcon,
     description: tablePhrases.ref("insert_table"),
@@ -160,7 +160,7 @@ export namespace tableMenu {
   /// A submenu with for table manipulation items.
   export const modifyTable = Menu.Submenu.define({
     select(state) {
-      return !!state.sel.head.matchingParent(plot => plot.type == Table.type)
+      return !state.readOnly && !!state.sel.head.matchingParent(plot => plot.type == Table.type)
     },
     label: tableIcon,
     description: tablePhrases.ref("modify_table"),

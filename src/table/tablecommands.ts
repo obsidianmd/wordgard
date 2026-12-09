@@ -35,6 +35,7 @@ export function headerCellTag(schema: Schema) {
 }
 
 export const toggleHeaderCell: Command.Pure = ({state}) => {
+  if (state.readOnly) return false
   let cx = tableContext(state), header = headerCellTag(state.schema)
   if (!cx || !header) return false
   let cells = cx.cells.map(c => cx.map.getCell(c))
@@ -66,6 +67,7 @@ function selectedRect(state: GardState, cx: {cells: number[], map: TableMap}) {
 /// either be a cell selection or another type of selection inside a
 /// table cell.
 export const addColumn: Command.Pure<"before" | "after"> = ({state}, side) => {
+  if (state.readOnly) return false
   let cx = tableContext(state)
   if (!cx) return false
   let {map} = cx, rect = selectedRect(state, cx)
@@ -93,6 +95,7 @@ export const addColumn: Command.Pure<"before" | "after"> = ({state}, side) => {
 /// Delete the selected columns. Will act on a cell selection or
 /// another type of selection inside a cell.
 export const deleteColumn: Command.Pure = ({state}) => {
+  if (state.readOnly) return false
   let cx = tableContext(state)
   if (!cx) return false
   let {map} = cx, rect = selectedRect(state, cx)
@@ -148,6 +151,7 @@ export const deleteColumn: Command.Pure = ({state}) => {
 
 /// Add a row next to the selected cells, on the side indicated.
 export const addRow: Command.Pure<"before" | "after"> = ({state}, side) => {
+  if (state.readOnly) return false
   let cx = tableContext(state)
   if (!cx) return false
   let {map} = cx, rect = selectedRect(state, cx)
@@ -181,6 +185,7 @@ export const addRow: Command.Pure<"before" | "after"> = ({state}, side) => {
 
 /// Delete the selected row(s).
 export const deleteRow: Command.Pure = ({state}) => {
+  if (state.readOnly) return false
   let cx = tableContext(state)
   if (!cx) return false
   let {map} = cx, rect = selectedRect(state, cx)
@@ -236,7 +241,8 @@ export const deleteRow: Command.Pure = ({state}) => {
 /// and/or {@link types.ColSpan}. The content from the cells is all
 /// put into the resulting merged cell.
 export const mergeCells: Command.Pure = ({state}) => {
-  if (!(state.selection instanceof CellSelection) || state.selection.ranges.length == 1) return false
+  if (state.readOnly || !(state.selection instanceof CellSelection) || state.selection.ranges.length == 1)
+    return false
   let cx = tableContext(state)!
   let {map} = cx, rect = selectedRect(state, cx)
   if (map.cellsOverlapRectangle(rect)) return false
@@ -263,6 +269,7 @@ export const mergeCells: Command.Pure = ({state}) => {
 /// When the selection is in or on a merged cell, split it again. Any
 /// content is left in the first split-off cell.
 export const splitCell: Command.Pure = ({state}) => {
+  if (state.readOnly) return false
   let cx = tableContext(state)
   if (!cx || cx.cells.length > 1) return false
   let {map} = cx, pos = cx.cells[0], node = map.getCell(pos)
