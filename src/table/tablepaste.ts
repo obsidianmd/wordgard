@@ -47,6 +47,7 @@ function ensureRectangular(schema: Schema, rows: (readonly Node[])[]) {
       for (let r = i; r < i + rowSpan; r++) widths[r] = (widths[r] || 0) + colSpan
     }
   }
+  if (!widths.length) return null
   let width = widths.reduce((a, b) => Math.max(a, b))
   for (let r = 0; r < widths.length; r++) {
     if (r >= rows.length) rows[r] = []
