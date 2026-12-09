@@ -169,7 +169,10 @@ export namespace Pos {
     /// Called when a node is skipped over. Will only be called for
     /// leaves when using {@link Pos.walk}.
     skip(node: _Node, pos: number, parent: Pos.Plot, index: number): void
-    /// Called when a plot is entered.
+    /// Called when a plot is entered. If this returns `false`, the
+    /// walk will not enter the plot, but immediately move past it.
+    /// This may cause a walk to move further than its given length
+    /// position, if the entered plot cover that.
     enterPlot(node: _Plot, pos: number, parent: Pos.Plot, index: number): void | boolean
     /// Called when leaving a plot.
     leavePlot(tag: _Tag, pos: number, parent: Pos.Plot, index: number): void
@@ -346,7 +349,7 @@ function advancePos(distance: number, parent: Pos.Plot, pos: number, index: numb
         let enter = full || target < end
         if (walk) {
           if (!enter) walk.skip(next, pos, parent, index)
-          else if (walk.enterPlot(next, pos, parent, index) === false && target >= end) enter = false
+          else if (walk.enterPlot(next, pos, parent, index) === false) enter = false
         }
         if (enter) {
           parent = Pos.Plot.create(parent, next, pos, index)

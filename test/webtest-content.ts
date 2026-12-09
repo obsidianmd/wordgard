@@ -616,6 +616,17 @@ describe("DocTile", () => {
       ist(html(tile), `<h2>a</h2><para></para>`)
     })
 
+    it("ignores decorations inside atomic plots", () => {
+      let atom = Decoration.Tag.shape(Blockquote, Elt.mk("div", ["Atom"]))
+      let point = Decoration.Point.source.of(() => Decoration.Point.set([
+        [Decoration.Point.attributes({style: "color: red"}), 1]
+      ]))
+      let tile = render(doc(blockquote(p("a"))), [atom, point])
+      ist(html(tile), "<div>Atom</div>")
+      tile = update(tile, {changes: {from: 0, to: 2, insert: [Blockquote, Paragraph]}})
+      ist(html(tile), "<div>Atom</div>")
+    })
+
     it("supports selectors for wrapper decorations", () => {
       let complexImg = Decoration.Tag.shape(Image, i => Elt.mk("span", {class: "my-image"}, [Elt.mk("img", {src: i.param})]))
       let deco = Decoration.Point.set([[Decoration.Point.wrapper(Elt.mk("span", {class: "inner"}, [0]), {target: "img"}), 2]])
