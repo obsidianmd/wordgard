@@ -52,7 +52,7 @@ export function rangeForClick(wg: Wordgard, pos: CoordPos, type: number): GardSe
       return GardSelection.node(pos.target, target)
   }
   if (type == 1) { // Single click
-    return GardSelection.near(wg.state, pos.pos, pos.side)
+    return GardSelection.near(wg.state, pos.pos, pos.side, pos.side)
   } else if (type == 2) { // Double click
     return wg.state.wordAt(pos.pos, pos.side) || GardSelection.near(wg.state, pos.pos, pos.side)
   } else { // Triple click
