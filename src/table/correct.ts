@@ -19,7 +19,11 @@ export const tableCorrection = Correction.onContent(Table, pos => {
   for (let i = 0; i < map.data.problems.length; i++) {
     let prob = map.data.problems[i]
     if (prob.type == "collision") {
-      let pos = prob.pos + map.start, rect = map.cellRect(pos), cell = map.getCell(pos)
+      let pos = prob.pos + map.start, rect = map.cellRect(pos, false), cell = map.getCell(pos)
+      if (!rect) {
+        changes.push({from: pos, to: pos + cell.length})
+        continue
+      }
       let colSpan = ColSpan.isInSet(cell.marks), rowSpan = RowSpan.isInSet(cell.marks)
       if (colSpan) changes.push({from: pos, remove: colSpan})
       if (rowSpan) changes.push({from: pos, remove: rowSpan})

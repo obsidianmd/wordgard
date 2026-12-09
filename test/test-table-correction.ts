@@ -42,4 +42,19 @@ describe("tables.correction", () => {
   it("adds missing cells in the middle", () =>
     test(doc(table(tr(td("a"), td("b")), tr(td("c")), tr(td("d"), td("e")))),
          doc(table(tr(td("a"), td("b")), tr(td("c"), td()), tr(td("d"), td("e"))))))
+
+  it("can handle entirely covered colliding cells", () =>
+    test(doc(table(tr(rowspan(2, td("a"))), tr(td("b")))),
+         doc(table(tr(rowspan(2, td("a"))), tr()))))
+
+  // a b c
+  // d x c
+  // e e x
+  it("can handle non-rectangular cell remnants", () =>
+    test(doc(table(tr(td("a"), td("b"), rowspan(2, td("c"))),
+                   tr(td("d"), rowspan(2, colspan(2, td("x")))),
+                   tr(colspan(2, td("e"))))),
+         doc(table(tr(td("a"), td("b"), rowspan(2, td("c"))),
+                   tr(td("d"), td("x")),
+                   tr(td("e"), td(), td())))))
 })

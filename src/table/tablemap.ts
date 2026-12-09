@@ -47,7 +47,9 @@ export class TableMap {
   get tablePos() { return this.start - 1 }
 
   /// Find the dimensions of the cell at the given position.
-  cellRect(pos: number) {
+  cellRect(pos: number): TableMap.Rect
+  cellRect(pos: number, required: false): TableMap.Rect | null
+  cellRect(pos: number, required = true) {
     let localPos = pos - this.start, {map, width, height} = this.data
     for (let i = 0; i < map.length; i++) if (map[i] == localPos) {
       let startCol = i % width, startRow = (i / width) | 0
@@ -56,6 +58,7 @@ export class TableMap {
       for (let j = 1; endRow < height && map[i + (width * j)] == localPos; j++) endRow++
       return new TableMap.Rect(startCol, startRow, endCol, endRow)
     }
+    if (!required) return null
     throw new RangeError(`No cell with offset ${pos} found`)
   }
 
