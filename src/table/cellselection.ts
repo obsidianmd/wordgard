@@ -127,6 +127,8 @@ export class CellSelection extends GardSelection {
     super(from, to)
   }
 
+  get empty() { return false }
+
   get ranges() { return this._ranges }
 
   toSlice(doc: Plot.Doc) {
