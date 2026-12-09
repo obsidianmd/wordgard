@@ -265,7 +265,8 @@ export class InputState {
               sel.head != (type == "deleteContentBackward" ? range.to : range.from)
             : sel.from != range.from || sel.to != range.to)))) {
       // The browser is firing a deleteContent event to delete a random range.
-      wg.dispatch({changes: {from: range.from, to: range.to, fit: []}, userEvent: "delete"})
+      if (!wg.state.readOnly)
+        wg.dispatch({changes: {from: range.from, to: range.to, fit: []}, userEvent: "delete"})
     } else if (command) {
       Command.dispatch(wg, command)
     } else if (type == "insertText") {
@@ -274,14 +275,15 @@ export class InputState {
       Command.dispatch(wg, insertText, {from, to, insert, userEvent: "input.type"})
     } else if (type == "insertFromPaste") {
       let transfer = event.dataTransfer!
-      doPaste(wg, getHTML(transfer), getText(transfer), this.unflushedSelection ? wg.state.selection : range!, null,
-              wg.inputState.shiftKey)
+      if (!wg.state.readOnly)
+        doPaste(wg, getHTML(transfer), getText(transfer), this.unflushedSelection ? wg.state.selection : range!,
+                null, wg.inputState.shiftKey)
     } else if ((type == "insertReplacementText" || type == "insertFromYank")) {
       let transfer = event.dataTransfer!
       let read = readClipboard(wg.state, getHTML(transfer), getText(transfer), wg.state.sel.head, true)
       let {from, to} = this.unflushedSelection ? wg.state.selection : range!
       let sel = wg.state.selection, touchesSel = from <= sel.to && to >= sel.from
-      if (read) wg.dispatch({
+      if (read && !wg.state.readOnly) wg.dispatch({
         changes: {from, to, fit: read},
         selection: touchesSel ? (cx, changes) => {
           return GardSelection.near(cx, changes.mapPos(to, 1), -1)
@@ -863,7 +865,7 @@ const baseHandlers: {[e in keyof HTMLElementEventMap]?: (wg: Wordgard, event: HT
 
   paste(wg, event) {
     let data = event.clipboardData
-    if (!data) return false
+    if (!data || wg.state.readOnly) return false
     doPaste(wg, getHTML(data), getText(data), null, event, wg.inputState.shiftKey)
     return true
   },
