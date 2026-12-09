@@ -1024,7 +1024,7 @@ export class DecoIterator {
       if (after) this.widgets(after!.tag, WidgetPlace.Before, walker)
       else this.widgets(pos.parent.tag, WidgetPlace.End, walker)
     }
-    this.pos = pos
+    this.pos = pos.pos > to ? this.state.doc.resolve(to) : pos
   }
 
   tagShape(tag: Node.Tag, active: Decoration.Range[], fromPoint: ShapeDecoration | null) {
