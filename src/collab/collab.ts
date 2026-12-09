@@ -269,7 +269,8 @@ export namespace collab {
       version++
     }
     if (corrections && corrections.length) {
-      let prev = over[over.length - 1].doc
+      let last = over[over.length - 1]
+      let prev = last.changes.apply(last.doc)
       let corrected = Correction.check(changes, prev, changes.apply(prev), corrections)
       if (corrected) {
         changes = changes.compose(corrected)
