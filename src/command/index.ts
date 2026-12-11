@@ -93,6 +93,7 @@ export {
   listIsActive,
 } from "./commands"
 export {
+  replacementMarks,
   liftEmptyBlock,
   liftTextblock,
   splitTextblock,

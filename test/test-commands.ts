@@ -1,7 +1,7 @@
 import {Command, liftEmptyBlock, liftTextblock, insertLineBreak, enter,
         splitTextblock, deleteSelection, joinBackward, joinForward, joinListItems,
         deleteBackward, deleteForward, setTextblockType,
-        wrapBlock, unwrapBlock, toggleList, toggleMark} from "wordgard/command"
+        wrapBlock, unwrapBlock, toggleList, toggleMark, replacementMarks} from "wordgard/command"
 import {Plot, Mark, Leaf, Node, Schema, ChangeSet} from "wordgard/doc"
 import {Paragraph, Heading, Blockquote, BulletList, OrderedList,
         Emphasis, Strong, Link} from "wordgard/types"
@@ -126,6 +126,64 @@ let AtomMark = Mark.define("AtomMark", {
 let schema = Schema.define([...basicSchema.nodes, ...basicSchema.marks, TextOnly,
                             BlockMark, PreservedMark, InlineSpan, InlineAtom, AtomMark])
 let doc = builder(schema)
+
+describe("replacementMarks", () => {
+  function replace(before: Plot.Doc, after: Plot.Doc) {
+    let from = maybeTag(before, 0)!, to = maybeTag(before, 1)!
+    let marks = replacementMarks(before, from, to)
+    let state = GardState.create({doc: before})
+    let result = state.update({changes: {from, to, insert: [Leaf.text("hello", marks)], fit: true}})
+    ist(result.state.doc, after, eq)
+  }
+
+  it("keeps bold inside a text leaf", () => {
+    replace(doc(p(strong("say ", 0, "helo", 1, " now"))), doc(p(strong("say hello now"))))
+  })
+
+  it("keeps bold when replacing the entire marked word", () => {
+    replace(doc(p("say ", strong(0, "helo", 1), " now")), doc(p("say ", strong("hello"), " now")))
+  })
+
+  it("drops marks not shared by every text leaf", () => {
+    replace(doc(p(strong(0, "he"), "lo", 1)), doc(p("hello")))
+  })
+
+  it("checks middle leaves as well as the endpoints", () => {
+    replace(doc(p(strong(0, "h"), "el", strong("o", 1))), doc(p("hello")))
+  })
+
+  it("keeps two marks shared by distinct text leaves", () => {
+    let link = builder(Link)
+    replace(doc(p(strong(em(0, "he", link("https://example.com", "lo"), 1)))),
+            doc(p(strong(em("hello")))))
+  })
+
+  it("keeps a link that covers the whole replaced word", () => {
+    let link = builder(Link)
+    replace(doc(p(link("https://example.com", 0, "helo", 1))), doc(p(link("https://example.com", "hello"))))
+  })
+
+  it("keeps a non-inclusive mark inside its text", () => {
+    let link = builder(Link)
+    replace(doc(p(link("https://example.com", 0, "helo", 1, " world"))),
+            doc(p(link("https://example.com", "hello world"))))
+  })
+
+  it("compares mark values across leaves", () => {
+    let link = builder(Link)
+    replace(doc(p(link("https://one.example", 0, "he"), link("https://two.example", "lo", 1, " world"))),
+            doc(p("hello", link("https://two.example", " world"))))
+  })
+
+  it("returns no marks across textblocks", () => {
+    let before = doc(p(strong(0, "he")), p(strong("lo", 1)))
+    ist(replacementMarks(before, maybeTag(before, 0)!, maybeTag(before, 1)!), Mark.none, Mark.sameSet)
+  })
+
+  it("returns no marks for an empty range", () => {
+    ist(replacementMarks(doc(p(strong("hello"))), 2, 2), Mark.none, Mark.sameSet)
+  })
+})
 
 describe("liftEmptyBlock", () => {
   it("can lift a paragraph out of a quote", () => {

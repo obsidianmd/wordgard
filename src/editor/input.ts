@@ -3,7 +3,7 @@ import {Plot, Leaf, ChangeSet, Mark, Slice, Pos, ValidationError} from "wordgard
 import {Command, undo, redo, insertLineBreak, enter, insertText,
         deleteWord, deleteUnit, deleteToLineEnd, deleteLine,
         toggleEmphasis, toggleStrong, toggleUnderline,
-        transposeChars, deleteSelection, setAlignment, setDirection} from "wordgard/command"
+        transposeChars, deleteSelection, setAlignment, setDirection, replacementMarks} from "wordgard/command"
 import {findClusterBreak} from "@marijn/find-cluster-break"
 import {Wordgard} from "./editor"
 import {rangeForClick} from "./selection"
@@ -276,9 +276,15 @@ export class InputState {
       let transfer = event.dataTransfer!
       doPaste(wg, getHTML(transfer), getText(transfer), this.unflushedSelection ? wg.state.selection : range!, null)
     } else if ((type == "insertReplacementText" || type == "insertFromYank")) {
-      let transfer = event.dataTransfer!
-      let read = readClipboard(wg.state, getHTML(transfer), getText(transfer), wg.state.sel.head, true)
+      let transfer = event.dataTransfer!, text = getText(transfer)
+      let read = readClipboard(wg.state, getHTML(transfer), text, wg.state.sel.head, true)
       let {from, to} = this.unflushedSelection ? wg.state.selection : range!
+      let leaf = read?.content.length == 1 ? read.content[0] : null
+      if (type == "insertReplacementText" && text && !/[\r\n]/.test(text) &&
+          leaf instanceof Leaf && leaf.is(Leaf.Text) && !leaf.marks.length && !/[\r\n]/.test(leaf.param)) {
+        let marks = replacementMarks(wg.state.doc, from, to)
+        if (marks.length) read = Slice.of([leaf.withMarks(marks)], read!.context)
+      }
       let sel = wg.state.selection, touchesSel = from <= sel.to && to >= sel.from
       if (read) wg.dispatch({
         changes: {from, to, insert: read, fit: true},
