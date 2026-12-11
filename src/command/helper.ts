@@ -2,6 +2,17 @@ import {Plot, Node, Mark, Pos, Leaf, Token, ChangeSet, Schema} from "wordgard/do
 import {GardSelection, GardState, Transaction} from "wordgard/state"
 import {findClusterBreak} from "@marijn/find-cluster-break"
 
+export function replacementMarks(doc: Plot.Doc, from: number, to: number): Mark.Set {
+  if (from >= to) return Mark.none
+  let start = doc.resolve(from), end = doc.resolve(to), block = start.textblockParent
+  if (!block || block.start != end.textblockParent?.start) return Mark.none
+  let marks: Mark.Set | null = null
+  doc.iterate(from, to, node => {
+    if (node.isText) marks = marks ? marks.filter(mark => mark.isInSet(node.marks)) : node.marks
+  })
+  return marks || Mark.none
+}
+
 /// If the cursor is in an empty textblock that can be lifted out of a
 /// parent, return a transaction that does this. Unless
 /// `splitListItem` is set to false, if the block is part of a
