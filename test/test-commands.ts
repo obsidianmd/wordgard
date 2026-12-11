@@ -132,7 +132,7 @@ describe("replacementMarks", () => {
     let from = maybeTag(before, 0)!, to = maybeTag(before, 1)!
     let marks = replacementMarks(before, from, to)
     let state = GardState.create({doc: before})
-    let result = state.update({changes: {from, to, insert: [Leaf.text("hello", marks)], fit: true}})
+    let result = state.update({changes: {from, to, fit: [Leaf.text("hello", marks)]}})
     ist(result.state.doc, after, eq)
   }
 
