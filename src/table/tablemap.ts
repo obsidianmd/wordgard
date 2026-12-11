@@ -47,7 +47,9 @@ export class TableMap {
   get tablePos() { return this.start - 1 }
 
   /// Find the dimensions of the cell at the given position.
-  cellRect(pos: number) {
+  cellRect(pos: number): TableMap.Rect
+  cellRect(pos: number, required: false): TableMap.Rect | null
+  cellRect(pos: number, required = true) {
     let localPos = pos - this.start, {map, width, height} = this.data
     for (let i = 0; i < map.length; i++) if (map[i] == localPos) {
       let startCol = i % width, startRow = (i / width) | 0
@@ -56,6 +58,7 @@ export class TableMap {
       for (let j = 1; endRow < height && map[i + (width * j)] == localPos; j++) endRow++
       return new TableMap.Rect(startCol, startRow, endCol, endRow)
     }
+    if (!required) return null
     throw new RangeError(`No cell with offset ${pos} found`)
   }
 
@@ -92,20 +95,18 @@ export class TableMap {
                              Math.max(endColA, endColB), Math.max(endRowA, endRowB))
   }
 
-  /// Return the position of all cells that have their top start
-  /// corner in the given rectangle.
+  /// Return the position of all cells that overlap the given
+  /// rectangle.
   cellsInRect(rect: TableMap.Rect) {
     let result: number[] = [], {map, width} = this.data
     for (let row = rect.startRow; row < rect.endRow; row++) {
       for (let col = rect.startCol; col < rect.endCol; col++) {
         let index = row * width + col, pos = map[index]
-        if (pos > 0 && result.indexOf(pos + this.start) < 0 &&
-          (col != rect.startCol || !col || map[index - 1] != pos) &&
-          (row != rect.startRow || !row || map[index - width] != pos))
+        if (pos > 0 && result.indexOf(pos + this.start) < 0)
           result.push(pos + this.start)
       }
     }
-    return result
+    return result.sort((a, b) => a - b)
   }
 
   /// Return the position of the cell that occupies the position at the

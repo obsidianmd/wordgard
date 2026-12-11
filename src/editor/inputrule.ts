@@ -52,12 +52,12 @@ export class InputRule {
       apply: (state, match) => {
         let wrapper = typeof tag == "function" ? tag(match) : tag
         let {from, to} = match[0]
-        let changes: ChangeSet.Spec[] = [{from: from.pos, to: to.pos}]
+        let changes: ChangeSet.Spec[] = [{from: from.pos, to: to.pos, fit: []}]
         let range = findWrappable(from, from, wrapper)
         if (!range) return null
         changes.push(wrapBlockRange(range, wrapper))
         return autoJoinBlocks(state, {
-          changes,
+          changes: {merge: changes},
           annotations: history.isolate.of(true)
         })
       },
@@ -82,7 +82,7 @@ export class InputRule {
         let {from, to} = match[0]
         let block = typeof tag == "function" ? tag(match) : tag
         let outer = from.parent.parent
-        if (!outer || !state.schema.canContain(outer.node.type, block.type)) return null
+        if (!outer || !state.schema.canContain(outer.type, block.type)) return null
         return {
           changes: [{from: from.pos - 1, to: to.pos, insert: [block]}],
           annotations: history.isolate.of(true)
@@ -188,7 +188,7 @@ function applyInputRules(trs: readonly Transaction[], state: GardState): Transac
   let map = state.textblockMap(block)
   let curIndex = map.toIndex(cursor.pos), textBefore = map.text.slice(0, curIndex), textAfter: string | undefined
   rules: for (let rule of state.facet(inputRule)) {
-    if (!rule.inCode && block.node.type.hasRole(Node.Role.Code)) continue
+    if (!rule.inCode && block.type.hasRole(Node.Role.Code)) continue
     let match = rule.expr.exec(textBefore)
     if (!match || rule.lookahead && !rule.lookahead.test(textAfter ?? (textAfter = map.text.slice(curIndex))))
       continue
@@ -205,7 +205,7 @@ function applyInputRules(trs: readonly Transaction[], state: GardState): Transac
         // All match boundaries must fall in the same parent node
         if (parent < 0) parent = from.parent.before
         if (parent != from.parent.before || parent != to.parent.before) continue rules
-        if (!rule.inCode && from.parent.node.type.hasRole(Node.Role.Code)) continue rules
+        if (!rule.inCode && from.parent.type.hasRole(Node.Role.Code)) continue rules
         docMatch.push({from, to, text})
       }
     }

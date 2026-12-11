@@ -1,5 +1,5 @@
 import {Slice, Leaf, Plot, Node, Pos, serialize, parse, Token} from "wordgard/doc"
-import {GardState} from "wordgard/state"
+import {GardState, trustedHTML} from "wordgard/state"
 import browser from "./browser"
 import {isElt} from "./dom"
 
@@ -79,7 +79,7 @@ function isOpen(elt: Element) {
 
 export function readClipboard(state: GardState, html: string, text: string, targetContext: Pos, plain: boolean): Slice | null {
   let slice: Slice
-  if (text && (targetContext.parent.node.type.hasRole(Node.Role.Code) || !html || plain)) {
+  if (text && (targetContext.parent.type.hasRole(Node.Role.Code) || !html || plain)) {
     for (let filter of state.facet(clipboardInputTextFilter)) text = filter(text, state)
     slice = readClipboardText(state, text, targetContext, plain)
   } else if (!html) {
@@ -92,7 +92,8 @@ export function readClipboard(state: GardState, html: string, text: string, targ
     let fromWordgard = dom.querySelector("[wg-content=true]")
     slice = parse.slice(state.schema, dom, {
       collapseWhiteSpace: !fromWordgard,
-      isOpen: fromWordgard ? isOpen : (e, tag) => tag.type.isolating ? "" : "start end"
+      isOpen: fromWordgard ? isOpen : (e, tag) => tag.type.isolating ? "" : "start end",
+      ruleSet: state.parseRules
     })
   }
   for (let filter of state.facet(clipboardInputFilter)) slice = filter(slice, state)
@@ -106,11 +107,11 @@ function readClipboardText(state: GardState, text: string, context: Pos, plain: 
   }
 
   let marks = plain ? [] : context.marks()
-  if (context.parent.node.type.hasRole(Node.Role.Code)) return Slice.of([Leaf.text(text.replace(/\r?\n|\r/g, "\n"), marks)])
+  if (context.parent.type.hasRole(Node.Role.Code)) return Slice.of([Leaf.text(text.replace(/\r?\n|\r/g, "\n"), marks)])
   let lines = text.split(/(?:\r\n?|\n)+/)
   let content: Token[] = lines[0] ? [Leaf.text(lines[0], marks)] : []
   if (lines.length == 1) return Slice.of(content)
-  let parent = (context.parent.node.inlineContent ? context.parent.parent || context.parent : context.parent).node.tag
+  let parent = (context.parent.node.inlineContent ? context.parent.parent || context.parent : context.parent).tag
   let wrapping = state.schema.findWrapping(parent.type, Leaf.Text)
   if (!wrapping || !wrapping.length) return Slice.of([Leaf.text(text.replace(/\r?\n|\r/g, " "), marks)])
   let wrapper = wrapping[wrapping.length - 1]
@@ -143,23 +144,18 @@ function detachedDoc() {
   return _detachedDoc || (_detachedDoc = document.implementation.createHTMLDocument("title"))
 }
 
-function maybeWrapTrusted(html: string): string {
-  let trustedTypes = (window as any).trustedTypes
-  if (!trustedTypes) return html
-  // With the require-trusted-types-for CSP, Chrome will block
-  // innerHTML, even on a detached document. This wraps the string in
-  // a way that makes the browser allow us to use its parser again.
-  return trustedTypes.createPolicy("detachedDocument", {createHTML: (s: string) => s}).createHTML(html)
-}
-
 function readHTML(html: string) {
-  let metas = /^(\s*<meta [^>]*>)*/.exec(html)
+  let metas = /^(\s*<meta [^>]*>)*/i.exec(html), m
   if (metas) html = html.slice(metas[0].length)
+  while (m = /<(?:html|body|\/head)\b[^>]*>\n?/.exec(html))
+    html = html.slice(m.index + m[0].length)
+  let suffix = /\n?<\/(?:html|body)>/.exec(html)
+  if (suffix) html = html.slice(0, suffix.index)
   let elt = detachedDoc().createElement("div")
   let firstTag = /<([a-z][^>\s]+)/i.exec(html), wrap
   if (wrap = firstTag && wrapMap[firstTag[1].toLowerCase()])
     html = wrap.map(n => "<" + n + ">").join("") + html + wrap.map(n => "</" + n + ">").reverse().join("")
-  elt.innerHTML = maybeWrapTrusted(html)
+  elt.innerHTML = trustedHTML(html)
   if (wrap) for (let i = 0; i < wrap.length; i++) elt = elt.querySelector(wrap[i]) || elt
   return elt
 }

@@ -109,6 +109,10 @@ export namespace Menu {
 
     /// Define a menu button.
     static define(spec: Button.Spec): Button { return new Button(spec) }
+
+    /// Reconfigure this button, returning a new button with some of
+    /// the configuration fields overwritten.
+    configure(spec: Partial<Button.Spec>) { return new Button({...this.spec, ...spec}) }
   }
 
   export namespace Button {
@@ -177,6 +181,9 @@ export namespace Menu {
 
     /// Define a custom menu item.
     static define(spec: CustomControl.Spec) { return new CustomControl(spec) }
+
+    /// Reconfigure this control.
+    configure(spec: Partial<CustomControl.Spec>) { return new CustomControl({...this.spec, ...spec}) }
   }
 
   export namespace CustomControl {
@@ -307,6 +314,10 @@ export namespace Menu {
 
     /// Define a submenu.
     static define(spec: Submenu.Spec) { return new Submenu(spec) }
+
+    /// Reconfigure this submenu, creating a new menu with some of the
+    /// configuration fields overwritten.
+    configure(spec: Partial<Submenu.Spec>) { return new Submenu({...this.spec, ...spec}) }
 
     /// Create a template item for this submenu.
     template(...content: (Template | Item | "...")[]) {

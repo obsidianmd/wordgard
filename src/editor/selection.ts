@@ -52,7 +52,7 @@ export function rangeForClick(wg: Wordgard, pos: CoordPos, type: number): GardSe
       return GardSelection.node(pos.target, target)
   }
   if (type == 1) { // Single click
-    return GardSelection.near(wg.state, pos.pos, pos.side)
+    return GardSelection.near(wg.state, pos.pos, pos.side, pos.side)
   } else if (type == 2) { // Double click
     return wg.state.wordAt(pos.pos, pos.side) || GardSelection.near(wg.state, pos.pos, pos.side)
   } else { // Triple click
@@ -113,15 +113,15 @@ export function moveVertically(
 function findTargetVertically(wg: Wordgard, from: number, forward: boolean, x: number, allowNode: boolean) {
   let {parent, index, pos} = wg.state.doc.resolve(from), entering = false
   for (;;) {
-    if ((forward ? index == parent.node.content.length : !index) ||
-        parent.node.type.orientation == "row" && !entering) {
+    if ((forward ? index == parent.content.length : !index) ||
+        parent.type.orientation == "row" && !entering) {
       if (!parent.parent) return null
       index = parent.index + (forward ? 1 : 0)
       pos = forward ? parent.after : parent.before
       parent = parent.parent
       entering = false
     } else {
-      let next = parent.node.content[index - (forward ? 0 : 1)]
+      let next = parent.content[index - (forward ? 0 : 1)]
       let nextPos = pos - (forward ? 0 : next.length)
       if (next.isLeaf || wg.state.isAtom(next.type)) {
         if (allowNode && next.type.isSelectable && wg.state.isAtom(next.type))

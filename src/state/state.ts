@@ -2,29 +2,14 @@ import {Schema, Plot, Node, Pos, parse, SchemaError, ValidationError} from "word
 import {SelectionType, GardSelection, wordAt, cursorAtStart} from "./selection"
 import {Transaction, resolveTransaction, asArray} from "./transaction"
 import {TextblockMap} from "./textblock"
+import {readHTML} from "./html"
 import {debugString} from "./debug"
 
 let nextID = 0
 
 const none: readonly any[] = []
 
-function readHTML(html: string): HTMLElement {
-  if (typeof document != "object" || !document.implementation)
-    throw new Error("Trying to parse an HTML string in a non-browser context.")
-  let detachedDoc = document.implementation.createHTMLDocument("title")
-  let trustedTypes = (window as any).trustedTypes
-  if (trustedTypes) {
-    // With the require-trusted-types-for CSP, Chrome will block
-    // innerHTML, even on a detached document. This wraps the string in
-    // a way that makes the browser allow us to use its parser again.
-    html = trustedTypes.createPolicy("detachedDocument", {createHTML: (s: string) => s}).createHTML(html)
-  }
-  let elt = detachedDoc.createElement("div")
-  elt.innerHTML = html
-  return elt
-}
-
-function readDoc(schema: Schema, doc?: DocSource): Plot.Doc {
+function readDoc(schema: Schema, config: GardState.Configuration, doc?: DocSource): Plot.Doc {
   if (!doc) return schema.doc(schema.docTag.type.canBeEmpty ? [] : [
     schema.createAndFill(schema.defaultContentTag(schema.docTag.type)!)
   ])
@@ -33,7 +18,9 @@ function readDoc(schema: Schema, doc?: DocSource): Plot.Doc {
   if (typeof doc == "function") return doc(schema)
   if (typeof doc == "string") doc = readHTML(doc)
   let {nodeType} = doc as any
-  if (nodeType === 1 || nodeType === 11) return parse(schema, doc as HTMLElement | DocumentFragment)
+  if (nodeType === 1 || nodeType === 11) return parse(schema, doc as HTMLElement | DocumentFragment, {
+    ruleSet: getParseRules(config, schema)
+  })
   return schema.docFromJSON(doc as Node.JSON)
 }
 
@@ -72,7 +59,7 @@ export class GardState {
       if (spec.doc instanceof Plot.Doc) schema = spec.doc.schema
       else throw new SchemaError(`No document plot provided, unable to create schema`)
     }
-    let doc = readDoc(schema, spec.doc)
+    let doc = readDoc(schema, config, spec.doc)
     let selection = !spec.selection ? cursorAtStart({doc, config})
       : typeof spec.selection == "function" ? spec.selection({doc, config})
       : spec.selection instanceof GardSelection ? spec.selection
@@ -284,6 +271,10 @@ export class GardState {
   wordAt(pos: number, bias: -1 | 1 = 1) {
     return wordAt(this, pos, bias)
   }
+
+  /// The {@link GardState.parseRule configured} parse rules for the
+  /// state.
+  get parseRules() { return this.field(parseRules, false) }
 
   /// This effect can be used to reconfigure the root extensions of
   /// the editor. Doing this will discard any extensions {@link
@@ -997,6 +988,10 @@ export namespace GardState {
     static: true
   })
 
+  /// Facet used to register additional parse rules to be used by the
+  /// schema (see also {@link GardState.parseRules}).
+  export declare let parseRule: GardState.Facet<parse.Rule>
+
   /// @hidden
   export const isAtom = GardState.Facet.define<[Plot.Type, boolean], Map<Plot.Type, boolean>>({
     name: "isAtom",
@@ -1190,3 +1185,15 @@ GardSelection.selectionType = GardState.Facet.define<SelectionType>({
 Transaction.extender = GardState.Facet.define({name: "extender"})
 
 Transaction.appender = GardState.Facet.define({name: "appender"})
+
+function getParseRules(config: GardState.Configuration, schema: Schema) {
+  let base = parse.Rule.Set.fromSchema(schema)
+  let add = config.staticFacet(GardState.parseRule)
+  return add.length ? parse.Rule.Set.of(base.rules.concat(add)) : base
+}
+
+const parseRules: GardState.Field.Derived<parse.Rule.Set> = GardState.Field.Derived.define(state => {
+  return getParseRules(state.config, state.schema)
+})
+
+GardState.parseRule = GardState.Facet.define({static: true, enables: parseRules})

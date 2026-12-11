@@ -278,6 +278,7 @@ export class CompositeTile extends Tile {
       if (rect.top > y) return CoordPos.create(this.posBeforeChild(child, start), y > (lastBot + rect.top) / 2 ? 1 : -1)
       if (rect.bottom >= y) return child.posAtCoordsInner(this.posBeforeChild(child, start) + child.boundary, state,
                                                           x, y, textblock, Orientation.Col)
+      lastBot = rect.bottom
     }
     return CoordPos.create(start + this.length - 2 * this.boundary, -1)
   }

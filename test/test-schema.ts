@@ -1,6 +1,6 @@
 import ist from "ist"
 import {Plot, Leaf, Mark, Node, Schema} from "wordgard/doc"
-import {Paragraph, CodeBlock, Blockquote, Strong, Image} from "wordgard/types"
+import {Doc, Paragraph, CodeBlock, Blockquote, Strong, Image} from "wordgard/types"
 import {basicBuilders, basicSchema, builder} from "./schema.ts"
 const {doc, p, strong, $img} = basicBuilders
 
@@ -13,6 +13,15 @@ describe("Schema", () => {
   it("allows querying valid mark target", () => {
     ist(basicSchema.markAllowed(Strong.type, Leaf.Text))
     ist(!basicSchema.markAllowed(Strong.type, Paragraph.type))
+  })
+
+  it("disallows non-spanning marks on text", () => {
+    let M = Mark.define("Mark", {
+      target: Node.Group.Inline,
+      shape: {attribute: "a", value: "b"}
+    })
+    let schema = Schema.define([Paragraph, Doc, M])
+    ist(schema.markAllowed(M.type, Leaf.Text), false)
   })
 
   it("can determine whether plots share content", () => {
