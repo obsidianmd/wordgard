@@ -59,7 +59,7 @@ function liftBlock(state: GardState, block: Pos.Plot): Transaction.Spec | false 
     else before.push(Plot.End)
     if (index < level.node.content.length - 1) atEnd = false
     if (atEnd) end++
-    else after.unshift(level.node.tag.split(false))
+    else after.unshift(atStart ? level.node.tag : level.node.tag.split(false))
   }
   return false
 }
@@ -107,7 +107,7 @@ export function enterInCode(state: GardState): Transaction.Spec | false {
 /// textblock is the first child of a list item, also split that item,
 /// unless `splitListItem` is false.
 export function splitTextblock(state: GardState, splitListItem = true): Transaction.Spec | false {
-  let {from, to} = state.sel.replacementRange, {schema} = state.doc
+  let {from, to} = state.sel, {schema} = state.doc
   let before = from.textblockParent
   if (!before || !before.parent || before.node.type.isolating) return false
   let tokens: Token[] = []
@@ -168,7 +168,7 @@ export function deleteSelection(state: GardState): Transaction.Spec | false {
       local: true
     },
     selection: (cx, changes) => state.selection instanceof GardSelection.Text
-      ? GardSelection.near(cx, changes.mapPos(state.selection.head, -1), 1)
+      ? GardSelection.near(cx, changes.mapPos(state.selection.head, -1), -1)
       : state.selection.map(changes, cx),
     scrollIntoView: true,
     userEvent: "delete.selection"
@@ -182,9 +182,14 @@ export function deleteEmptyPlot(state: GardState, dir: -1 | 1 = -1): Transaction
   if (!state.selection.isCursor) return false
   let plot = state.sel.head.parent
   if (!plot.parent || plot.start < plot.end) return false
+  // Check whether the deletion can be done without violating schema constraints
+  for (let parent: Pos.Plot | null = plot.parent;; parent = parent.parent) {
+    if (!parent || parent.node.type.isolating) return false
+    if (parent.node.content.length > 1 || parent.node.type.canBeEmpty) break
+  }
   return {
     changes: {from: plot.before, to: plot.after, fit: true},
-    selection: (cx, changes) => GardSelection.near(cx, changes.mapPos(state.selection.head), dir),
+    selection: (cx, changes) => GardSelection.near(cx, changes.mapPos(state.selection.head), dir, dir),
     scrollIntoView: true,
     userEvent: dir < 0 ? "delete.backward" : "delete.forward"
   }

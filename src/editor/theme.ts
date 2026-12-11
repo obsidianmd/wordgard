@@ -60,7 +60,8 @@ export const baseStyles = buildTheme("." + styleID, {
   },
 
   "wg-scroller": {
-    display: "block",
+    display: "flex",
+    alignItems: "stretch",
     height: "100%",
     overflowX: "auto",
     position: "relative",
@@ -69,6 +70,7 @@ export const baseStyles = buildTheme("." + styleID, {
 
   "wg-content": {
     display: "block",
+    flex: "auto",
     margin: 0,
     whiteSpace: "pre-wrap",
     overflowWrap: "anywhere",
@@ -89,7 +91,7 @@ export const baseStyles = buildTheme("." + styleID, {
       position: "absolute"
     },
     pointerEvents: "none",
-    zIndex: 150,
+    zIndex: 100,
   },
 
   // Two animations defined so that we can switch between them to
@@ -167,10 +169,11 @@ export const baseStyles = buildTheme("." + styleID, {
     position: "sticky",
     left: 0,
     right: 0,
-    zIndex: 300,
+    zIndex: 200,
     backgroundColor: "var(--wg-panel-color)",
     font: "var(--wg-dialog-font)",
   },
+  ".wg-panels-raised": { zIndex: 450 },
   ".wg-panels-top": { top: "0" },
   ".wg-panels-bottom": { bottom: "0" },
 
