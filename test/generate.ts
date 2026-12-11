@@ -1,4 +1,4 @@
-import {Plot, Node, Mark, Leaf, Slice, type Token, ChangeSet, Schema} from "wordgard/doc"
+import {Plot, Node, Mark, Leaf, type Token, ChangeSet, Schema} from "wordgard/doc"
 import {Paragraph, Blockquote, CodeBlock, CodeBlockLanguage,
         Emphasis, Strong, Code, Link} from "wordgard/types"
 import {builder, basicBuilders, basicSchema} from "./schema.ts"
@@ -17,8 +17,8 @@ const doc = builder(schema)
 export function open(node: Plot) { return node.tag }
 export const close = Plot.End
 
-export function slice(...tokens: (Token | string)[]) {
-  return Slice.of(tokens.map(t => typeof t == "string" ? Leaf.text(t) : t))
+export function toks(...tokens: (Token | string)[]) {
+  return tokens.map(t => typeof t == "string" ? Leaf.text(t) : t)
 }
 
 export function permute<T>(array: readonly T[]): readonly (readonly T[])[] {
@@ -110,14 +110,14 @@ const generators: ((doc: Plot.Doc) => ChangeSet.Spec | null)[] = [
   // Insert a few characters
   doc => {
     let pos = doc.resolve(r(doc.length))
-    return pos.parent.node.inlineContent ? {from: pos.pos, insert: slice(rWord(1 + r(3)))} : null
+    return pos.parent.node.inlineContent ? {from: pos.pos, insert: toks(rWord(1 + r(3)))} : null
   },
   // Delete some inline content
   doc => {
     let pos = r(doc.length), cx = doc.resolve(pos).parent
     if (!cx.node.inlineContent || cx.start == cx.end) return null
     let from = pos > cx.start ? pos - 1 : pos
-    return {from, to: pos < cx.end && (from == pos || r(2)) ? pos + 1 : pos}
+    return {from, to: pos < cx.end && (from == pos || r(2)) ? pos + 1 : pos, fit: []}
   },
   // Join two adjacent blocks
   doc => scanBlocks(doc, (node, pos, parent, index) => {
@@ -134,8 +134,8 @@ const generators: ((doc: Plot.Doc) => ChangeSet.Spec | null)[] = [
   // Wrap a block in a blockquote
   doc => scanBlocks(doc, (node, pos, parent) => {
     if (schema.canContain(parent.type, Blockquote.type) && schema.canContain(Blockquote.type, node.tag.type))
-      return [{from: pos, insert: slice(open(blockquote()))},
-              {from: pos + node.length, insert: slice(close)}]
+      return [{from: pos, insert: toks(open(blockquote()))},
+              {from: pos + node.length, insert: toks(close)}]
   }),
   // Delete an entire node
   doc => scanBlocks(doc, (node, pos, parent) => {
@@ -144,6 +144,7 @@ const generators: ((doc: Plot.Doc) => ChangeSet.Spec | null)[] = [
   // Mark some inline content
   doc => {
     let len = 2 + r(6), from = r(doc.length - len)
+    if (len > doc.length) return null
     return {from, to: from + len, add: !r(4) ? Comment.of([r(100)]) : !r(3) ? Emphasis : r(2) ? Strong : Link.of("/" + rWord())}
   },
   // Remove a mark from some textblock
@@ -181,5 +182,5 @@ function scanBlocks<T>(doc: Plot.Doc, f: (node: Plot, pos: number, parent: Plot,
 export function rChange(doc: Plot.Doc, parts = 1) {
   let specs: ChangeSet.Spec[] = []
   for (let i = 0; i < parts; i++) specs.push(rChangeSpec(doc))
-  return ChangeSet.create(doc, {correct: specs})
+  return ChangeSet.create(doc, {merge: specs})
 }

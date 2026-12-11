@@ -13,7 +13,7 @@ function fitSlice(schema: Schema, parent: Plot.Tag, slice: Slice) {
   let content = [schema.createAndFill(parent)]
   for (let i = wrap.length - 1; i >= 0; i--) content = [wrap[i].create(content)]
   let doc = schema.doc(content)
-  let changes = ChangeSet.create(doc, {from: wrap.length + 1, to: doc.length - wrap.length - 1, insert: slice, fit: true})
+  let changes = ChangeSet.create(doc, {from: wrap.length + 1, to: doc.length - wrap.length - 1, fit: slice})
   doc = changes.apply(doc)
   let node = doc.length > wrap.length && doc.plotAt(wrap.length)
   return node && node.type == parent.type ? node : null
@@ -47,6 +47,7 @@ function ensureRectangular(schema: Schema, rows: (readonly Node[])[]) {
       for (let r = i; r < i + rowSpan; r++) widths[r] = (widths[r] || 0) + colSpan
     }
   }
+  if (!widths.length) return null
   let width = widths.reduce((a, b) => Math.max(a, b))
   for (let r = 0; r < widths.length; r++) {
     if (r >= rows.length) rows[r] = []
@@ -98,7 +99,7 @@ function clipCells({width, height, rows}: {width: number, height: number, rows: 
 // Generate changes that extend a table to have at least the given
 // width and height.
 function growTableHorizontally(schema: Schema, map: TableMap, width: number) {
-  let changes: ChangeSet.Spec[] = []
+  let changes: ChangeSet.Change[] = []
   if (width > map.width) {
     for (let row = 0; row < map.height; row++) {
       let lastCell = (map.table.content[row] as Plot).lastChild
@@ -111,7 +112,7 @@ function growTableHorizontally(schema: Schema, map: TableMap, width: number) {
 }
 
 function growTableVertically(schema: Schema, map: TableMap, height: number) {
-  let changes: ChangeSet.Spec[] = []
+  let changes: ChangeSet.Change[] = []
   if (height > map.height) {
     let cells: Node[] = []
     for (let i = 0; i < map.width; i++) cells.push(schema.createAndFill(cellTag(schema)))
@@ -125,7 +126,7 @@ function growTableVertically(schema: Schema, map: TableMap, height: number) {
 // Make sure the given line doesn't cross any rowspan cells by
 // splitting cells that cross it. Return true if something changed.
 function isolateVertically(schema: Schema, map: TableMap, startCol: number, endCol: number, row: number) {
-  let changes: ChangeSet.Spec[] = []
+  let changes: ChangeSet.Change[] = []
   if (row == 0 || row == map.height) return changes
   for (let col = startCol; col < endCol;) {
     let pos = map.cellAt(col, row)
@@ -146,7 +147,7 @@ function isolateVertically(schema: Schema, map: TableMap, startCol: number, endC
 // Make sure the given line doesn't cross any colspan cells by
 // splitting cells that cross it.
 function isolateHorizontally(schema: Schema, map: TableMap, startRow: number, endRow: number, col: number) {
-  let changes: ChangeSet.Spec[] = []
+  let changes: ChangeSet.Change[] = []
   if (col == 0 || col == map.width) return changes
   for (let row = startRow; row < endRow;) {
     let pos = map.cellAt(col, row)
@@ -175,37 +176,31 @@ export function insertCells(
 ): Transaction.Spec {
   let {schema} = state.doc
   let endCol = startCol + cells.width, endRow = startRow + cells.height
-  let doc = state.doc, changeSet: ChangeSet | null = null, changes: ChangeSet.Spec[] = []
-  function flush() {
-    if (changes.length) {
-      let newSet = ChangeSet.create(doc, changes)
-      doc = newSet.apply(doc)
-      changeSet = changeSet ? changeSet.compose(newSet) : newSet
-      let table = doc.resolvePlot(map.tablePos)!
-      map = TableMap.get(table.node, table.start)
-      changes = []
-    }
+  let doc = state.doc, changeSet: ChangeSet | null = null
+  function add(spec: ChangeSet.Spec) {
+    let newSet = ChangeSet.create(doc, spec)
+    doc = newSet.apply(doc)
+    changeSet = changeSet ? changeSet.compose(newSet) : newSet
+    let table = doc.resolvePlot(map.tablePos)!
+    map = TableMap.get(table.node, table.start)
   }
 
   // Prepare the table to be large enough and not have any cells
   // crossing the boundaries of the rectangle that we want to
   // insert into. Recompute our table map every time something changed.
-  if (map.width < endCol) changes = growTableHorizontally(schema, map, endCol)
-  else if (endCol < map.width) changes = isolateHorizontally(schema, map, startRow, endRow, endCol)
-  flush()
-  if (startCol) changes = isolateHorizontally(schema, map, startRow, endRow, startCol)
-  flush()
-  if (map.height < endRow) changes = growTableVertically(schema, map, endRow)
-  else if (endRow < map.height) changes = isolateVertically(schema, map, startCol, endCol, endRow)
-  flush()
-  if (startRow) changes = isolateVertically(schema, map, startCol, endCol, startRow)
-  flush()
+  if (map.width < endCol) add(growTableHorizontally(schema, map, endCol))
+  else if (endCol < map.width) add(isolateHorizontally(schema, map, startRow, endRow, endCol))
+  if (startCol) add(isolateHorizontally(schema, map, startRow, endRow, startCol))
+  if (map.height < endRow) add(growTableVertically(schema, map, endRow))
+  else if (endRow < map.height) add(isolateVertically(schema, map, startCol, endCol, endRow))
+  if (startRow) add(isolateVertically(schema, map, startCol, endCol, startRow))
 
+  let insert: ChangeSet.Change[] = []
   for (let i = 0; i < cells.height; i++) {
     let content = cells.rows[i], row = startRow + i
-    changes.push({from: map.cellInsertionPos(startCol, row), to: map.cellInsertionPos(endCol, row), insert: content})
+    insert.push({from: map.cellInsertionPos(startCol, row), to: map.cellInsertionPos(endCol, row), insert: content})
   }
-  flush()
+  add(insert)
   let startCell = map.cellAt(startCol, startRow)
   let endCell = map.cellAt(endCol - 1, endRow - 1)
   let selection = startCell == null || endCell == null ? undefined
@@ -256,9 +251,9 @@ export const tableDropHandler = Wordgard.dropHandler.of((wg, _event, pos, move, 
     let clear: ChangeSet.Spec[] = []
     wg.state.doc.iterate(move.from, move.to, (node, pos) => {
       if (wg.state.schema.matchNode(node.type, Node.Group.TableCell))
-        clear.push({from: pos + 1, to: pos + node.length - 1, fit: true})
+        clear.push({from: pos + 1, to: pos + node.length - 1, fit: []})
     })
-    let tr2 = wg.state.update(Transaction.merge(wg.state, tr, {changes: clear}))
+    let tr2 = wg.state.update(Transaction.merge(wg.state, tr, {changes: {merge: clear}}))
     wg.dispatch(tr2)
   } else {
     wg.dispatch(tr)

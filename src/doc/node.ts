@@ -967,7 +967,7 @@ export namespace Plot {
     contextAt(pos: number, maxDepth?: number): readonly Plot.Tag[] {
       for (let {parent} = this.resolve(pos), context = [];;) {
         if (!parent.parent || maxDepth != null && context.length == maxDepth) return context
-        context.push(parent.node.tag)
+        context.push(parent.tag)
         parent = parent.parent
       }
     }

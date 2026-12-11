@@ -70,7 +70,7 @@ function update<D, S extends Set<D>>(
     // Check for matching nodes that stuck out of the end of this
     // range in the old doc
     for (let scan: Pos.Plot | null = tr.startState.doc.resolve(toA).parent; scan; scan = scan.parent) {
-      if (doc.schema.matchNode(scan.node.type, config.type) && scan.before >= fromA)
+      if (doc.schema.matchNode(scan.type, config.type) && scan.before >= fromA)
         addRange(updateRanges, fromB, tr.changes.mapPos(scan.after, 1))
     }
     // Add ranges for any changed matching nodes

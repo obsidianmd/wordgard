@@ -14,7 +14,7 @@ function toggleLink(wg: Wordgard) {
   }
   let {selection, doc} = wg.state
   if (selection.empty) return false
-  let remove: ChangeSet.Spec[] = []
+  let remove: ChangeSet.Change[] = []
   for (let {from, to} of selection.ranges) doc.iterate(from, to, (node, pos) => {
     let has = Link.isInSet(node.marks)
     if (has) remove.push({from: pos, to: pos + node.length, remove: has})
@@ -49,7 +49,7 @@ function computeLinkTooltip(state: GardState): Tooltip | null {
   if (!state.selection.isCursor) return null
   let {head} = state.sel, before = head.nodeBefore, link = before && Link.isInSet(before.marks)
   if (!link || head.matchingParent(plot => state.isAtom(plot.type))) return null
-  let start = head.pos - before!.length, end = head.pos, siblings = head.parent.node.content
+  let start = head.pos - before!.length, end = head.pos, siblings = head.parent.content
   for (let index = head.index - 1; index > 0 && link.isInSet(siblings[index - 1].marks);)
     start -= siblings[--index].length
   for (let index = head.index; index < siblings.length && link.isInSet(siblings[index].marks);)

@@ -15,8 +15,8 @@ const imageTypes: Node.Type[] = [Image, Figure, CaptionedFigure]
 export function activeImage(sel: GardSelection.Resolved) {
   if (sel.selection instanceof GardSelection.Node && imageTypes.includes(sel.selection.node.type))
     return sel.selection.node.tag
-  if (sel.head.parent.start == sel.anchor.parent.start && sel.head.parent.node.type == CaptionedFigure)
-    return sel.head.parent.node.tag
+  if (sel.head.parent.start == sel.anchor.parent.start && sel.head.parent.type == CaptionedFigure)
+    return sel.head.parent.tag
   return null
 }
 
@@ -145,15 +145,11 @@ function finishInsertImage(wg: Wordgard, form: HTMLFormElement | null) {
   let tag = type == "inline" ? Image.of(src, marks) : cap ? CaptionedFigure.of(src, marks) : Figure.of(src, marks)
 
   let change: ChangeSet.Spec
-  if (sel.from.parent.node.type == CaptionedFigure && sel.to.parent.start == sel.from.parent.start) {
-    let from = sel.from.parent.before
+  if (sel.from.parent.type == CaptionedFigure && sel.to.parent.start == sel.from.parent.start) {
     // Replacing a captioned figure
-    if (tag instanceof Plot.Tag)
-      change = {from, to: from + 1, insert: [tag]}
-    else
-      change = {from, to: sel.from.parent.after, insert: [tag], fit: true}
+    change = {from: sel.from.parent.before, to: sel.from.parent.after, fit: [tag]}
   } else {
-    change = {from: sel.from.pos, to: sel.to.pos, insert: [tag instanceof Plot.Tag ? tag.create() : tag], fit: true}
+    change = {from: sel.from.pos, to: sel.to.pos, fit: [tag instanceof Plot.Tag ? tag.create() : tag]}
   }
 
   let changes = ChangeSet.create(state.doc, change), pos = changes.findInserted(t => t == tag) ?? change.from

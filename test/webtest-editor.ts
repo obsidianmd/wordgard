@@ -1,14 +1,31 @@
 import {Wordgard, Widget, Decoration} from "wordgard/editor"
-import {Transaction} from "wordgard/state"
+import {GardState, Transaction} from "wordgard/state"
 import {Leaf} from "wordgard/doc"
-import {Image} from "wordgard/types"
-import {basicBuilders, eq} from "./schema.ts"
+import {Image, Blockquote, LineBreak} from "wordgard/types"
+import {basicBuilders, eq, basicSchema} from "./schema.ts"
 import ist from "ist"
 import {tempEditor} from "./tempview.ts"
 
-const {doc, p, img, hr} = basicBuilders
+const {doc, p, img, hr, blockquote, strong, br} = basicBuilders
 
 describe("Wordgard", () => {
+  it("can initialize from an html document", () => {
+    let wg = tempEditor("<blockquote><p><strong>hi</strong></p></blockquote>",
+                        GardState.schemaElement.of(basicSchema.elements))
+    ist(wg.state.doc, doc(blockquote(p(strong("hi")))), eq)
+  })
+
+  it("supports additional parse rule configuration", () => {
+    let wg = tempEditor("<div><p>hi</p></div>", [
+      GardState.schemaElement.of(basicSchema.elements),
+      GardState.parseRule.of({selector: "div", tag: Blockquote}),
+      GardState.parseRule.of({selector: "var", tag: LineBreak})
+    ])
+    ist(wg.state.doc, doc(blockquote(p("hi"))), eq)
+    wg.paste("<var></var><var></var>")
+    ist(wg.state.doc, doc(blockquote(p(br, br, "hi"))), eq)
+  })
+
   it("calls update on plugins", () => {
     let updates = 0
     let plugin = Wordgard.Plugin.define(wg => {
@@ -30,6 +47,16 @@ describe("Wordgard", () => {
     wg.dispatch({selection: {anchor: 3}})
     wg.flush()
     ist(updates, 2)
+  })
+
+  it("calls connect on newly loaded plugins", () => {
+    let connected = false
+    let plugin = Wordgard.Plugin.define(wg => ({connect: () => { connected = true }}))
+    let comp = GardState.Compartment.define()
+    let wg = tempEditor(doc(p()), comp.of([]))
+    wg.dispatch({effects: comp.reconfigure(plugin)})
+    wg.flush()
+    ist(connected)
   })
 
   it("allows content attributes to be changed through extensions", () => {
@@ -78,7 +105,7 @@ describe("Wordgard", () => {
 
   it("applies transaction appenders", () => {
     let wg = tempEditor(doc(p()), Transaction.appender.of((trs, state) => {
-      return state.doc.length >= 5 ? {changes: {from: 5, to: state.doc.length, fit: true}} : null
+      return state.doc.length >= 5 ? {changes: {from: 5, to: state.doc.length, fit: []}} : null
     }))
     wg.dispatch({changes: {from: 1, insert: [Leaf.text("more content")]}})
     ist(wg.state.doc, doc(p("more")), eq)

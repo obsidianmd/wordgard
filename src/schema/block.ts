@@ -22,7 +22,7 @@ export function inlineDoc(): GardState.Extension {
 export function selectionInType(tag: Plot.Tag) {
   return (state: GardState) => {
     let {sel} = state, block = sel.head.textblockParent
-    return !!block && block.start == sel.anchor.textblockParent?.start && block.node.tag.eq(tag)
+    return !!block && block.start == sel.anchor.textblockParent?.start && block.tag.eq(tag)
   }
 }
 
@@ -131,7 +131,7 @@ export function alignment(): GardState.Extension {
 
 function alignmentAtCursor(state: GardState): null | "end" | "center" {
   let block = state.sel.head.textblockParent
-  return (block && block.node.tag.mark(Alignment)) || null
+  return (block && block.tag.mark(Alignment)) || null
 }
 
 export namespace alignment {
@@ -283,7 +283,7 @@ export namespace blockquote {
     run: Command.bind(toggleBlock, Blockquote),
     active: state => {
       for (let cur: Pos.Node | null = state.sel.head.parent; cur; cur = cur.parent)
-        if (cur.node.type == Blockquote.type) return true
+        if (cur.type == Blockquote.type) return true
       return false
     },
     label: {
@@ -326,8 +326,7 @@ export namespace horizontalRule {
     apply: (state, m) => {
       let changes = ChangeSet.create(state.doc, {
         from: m[0].from.pos, to: m[0].to.pos,
-        insert: [HorizontalRule],
-        fit: true
+        fit: [HorizontalRule]
       })
       let hr = changes.findInserted(t => t == HorizontalRule)
       if (hr == null) return null
