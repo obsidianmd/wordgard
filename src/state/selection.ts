@@ -179,14 +179,14 @@ export abstract class GardSelection {
   /// range, and deleting any other ranges.
   replaceWith(content: wgNode | readonly Token[] | Slice): ChangeSet.Spec {
     if (!(content instanceof Slice) && !Array.isArray(content)) content = [content as any as wgNode]
-    let changes: ChangeSet.Change[] = []
+    let changes: ChangeSet.Spec[] = []
     for (let {from, to} of this.ranges) {
       if (from == this.from && to == this.to)
-        changes.push({from, to, insert: content as Slice | readonly Token[], fit: true})
+        changes.push({from, to, fit: content as Slice | readonly Token[]})
       else if (from != to)
         changes.push({from, to})
     }
-    return {correct: changes}
+    return {merge: changes}
   }
 
   /// Find a normal selection at the start of the document or the
@@ -477,7 +477,7 @@ function scanNormalFrom(
     pos = Pos.create(block.parent, forward ? block.after : block.before, block.index + (forward ? 1 : 0), 0)
     pastBarrier = isBarrier(cx, block.node)
   } else {
-    pastBarrier = !pos.parent.parent && pos.index == (forward ? 0 : pos.parent.node.content.length)
+    pastBarrier = !pos.parent.parent && pos.index == (forward ? 0 : pos.parent.content.length)
     for (let {parent: {node}, index} = pos; !pastBarrier && (forward ? index : index < node.content.length);) {
       let next = node.content[forward ? index - 1 : index]
       if (isBarrier(cx, next)) pastBarrier = true
@@ -525,7 +525,7 @@ function scanNormalFrom(
 function findNormalAt(cx: GardSelection.Context, pos: number, bias: -1 | 1, defaultSide: -1 | 1): {pos: number, side: -1 | 1} {
   let res = cx.doc.resolve(pos), lowest = pos
   if (res.inText) {
-    let text = res.parent.node.content[res.index].tag.param as string
+    let text = res.parent.content[res.index].tag.param as string
     let off = bias > 0 ? findClusterBreak(text, res.inText - 1) : findClusterBreak(text, res.inText + 1, false)
     pos += off - res.inText
     if (off > 0 && off < text.length)
@@ -539,13 +539,13 @@ function findNormalAt(cx: GardSelection.Context, pos: number, bias: -1 | 1, defa
     let dir: -1 | 1 = !pass ? bias : -bias as -1 | 1, {parent, index} = res, curPos = pos
     for (;;) {
       if (parent.node.inlineContent) return {pos: curPos, side: defaultSide}
-      if (index == (dir > 0 ? parent.node.content.length : 0)) {
+      if (index == (dir > 0 ? parent.content.length : 0)) {
         if (isBarrier(cx, parent.node) || !parent.parent) break
         lowest = curPos = curPos + dir
         index = parent.index + (dir > 0 ? 1 : 0)
         parent = parent.parent
       } else {
-        let nextIndex = index + (dir > 0 ? 0 : -1), next = parent.node.content[nextIndex]
+        let nextIndex = index + (dir > 0 ? 0 : -1), next = parent.content[nextIndex]
         if (next.isLeaf || isBarrier(cx, next)) break
         if (!parent.node.inlineContent && next.inlineContent)
           return {pos: curPos + dir, side: -dir as -1 | 1}
@@ -593,7 +593,7 @@ export function wordAt(state: GardState, pos: number, bias: -1 | 1) {
       j = next
     }
     if (!i) break
-    cur = res.parent.node.content[--i]
+    cur = res.parent.content[--i]
   }
   scanForward: for (let i = res.index + 1, cur = res.nodeAfter; cur;) {
     if (!cur.is(Leaf.Text)) break
@@ -605,8 +605,8 @@ export function wordAt(state: GardState, pos: number, bias: -1 | 1) {
       end += (next - j)
       j = next
     }
-    if (i == res.parent.node.content.length) break
-    cur = res.parent.node.content[i++]
+    if (i == res.parent.content.length) break
+    cur = res.parent.content[i++]
   }
   if (!(Intl as any).Segmenter) return GardSelection.undirectionalRange(start, end)
   let best: any = null, local = pos - start

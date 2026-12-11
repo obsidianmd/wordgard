@@ -51,3 +51,6 @@ export {BidiSpan} from "./bidi"
 //- included in transactions as they are applied.
 
 export {Correction} from "./correction"
+
+// Used by wordgard/editor, not public
+export {trustedHTML} from "./html"

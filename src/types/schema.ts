@@ -282,6 +282,10 @@ export const Alignment = Mark.Type.define<"end" | "center">("Alignment", {
   target: [G.Textblock, Figure],
   keepOnTypeChange: true,
   shape: {attribute: "style", value: align => `text-align: ${align}`},
+  validate: val => {
+    if (val != "end" && val != "center")
+      throw new ValidationError(`Invalid aligment value: ${val}`)
+  },
   parseRules: [
     {attribute: "style/text-align", readAttribute: value => /^(end|center)$/.test(value) ? value as any : parse.Reject}
   ]
@@ -363,7 +367,7 @@ export const Link = Mark.Type.define<string>("Link", {
     element: "a",
     preferTarget: "a[href]",
     attributes: href => ({href}),
-    readElement: dom => (dom as HTMLLinkElement).href
+    readElement: dom => dom.getAttribute("href")!
   },
 })
 
@@ -373,10 +377,16 @@ export const Code = Mark.define("Code", {
   shape: {element: "code"}
 })
 
+function validateColor(col: string) {
+  if (/[;{}]/.test(col))
+    throw new ValidationError(`Invalid color value: ${col}`)
+}
+
 /// Text color mark. Rendered with the `color` style.
 export const Color = Mark.Type.define<string>("Color", {
   rank: 30,
   shape: {attribute: "style/color", value: 0},
+  validate: validateColor,
   spanning: true,
 })
 
@@ -384,6 +394,7 @@ export const Color = Mark.Type.define<string>("Color", {
 export const BackgroundColor = Mark.Type.define<string>("BackgroundColor", {
   rank: 35,
   shape: {attribute: "style/background-color", value: 0},
+  validate: validateColor,
   spanning: true,
 })
 

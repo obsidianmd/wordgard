@@ -780,8 +780,11 @@ class SpanIterator<R extends RangeSet.Value, P extends PointSet.Value> {
   constructor(readonly ranges: Set.Cursor<R>,
               readonly points: Set.Cursor<P>,
               start: number,
-              readonly end: number) {
+              readonly end: number,
+              inclusive: boolean) {
     this.from = this.to = start
+    ranges.goto(start)
+    points.goto(start, inclusive ? -1e9 : Side.After)
   }
 
   next() {
@@ -924,13 +927,11 @@ export class DecoIterator {
   }
 
   walk(from: number, inclusiveStart: boolean, to: number, walker: DecoWalker) {
-    this.rangeCursor.goto(from)
-    this.pointCursor.goto(from, inclusiveStart ? -1e9 : Side.After)
-    let iter = new SpanIterator<Decoration.Range, Decoration.Point>(this.rangeCursor, this.pointCursor, from, to)
+    let iter = new SpanIterator<Decoration.Range, Decoration.Point>(this.rangeCursor, this.pointCursor, from, to, inclusiveStart)
     let pos = this.pos.advance(from - this.pos.pos), started = inclusiveStart
     let atomParent: Pos.Plot | undefined
     for (let p: Pos.Plot | null = pos.parent; p; p = p.parent)
-      if (!p.node.isDoc && (this.state.isAtom(p.node.type) || this.hasAtomShape(p.before))) atomParent = p
+      if (!p.node.isDoc && (this.state.isAtom(p.type) || this.hasAtomShape(p.before))) atomParent = p
 
     // Track points that may apply to the node at the start of the next range
     let pendingDeco: Decoration.Point[] = [], pendingPos = -1
@@ -947,7 +948,7 @@ export class DecoIterator {
         walker.node(node, shape, this.nodeWrappers(node.tag, iter.active, true), undefined)
         this.widgets(node.tag, WidgetPlace.After, walker)
       },
-      enterPlot: (node, pos) => {
+      enterPlot: (node, pos, parent, index) => {
         if (started) this.widgets(node.tag, WidgetPlace.Before, walker)
         else started = true
         let shape = this.tagShape(node.tag, iter.active, pendingShape && pendingPos == pos ? pendingShape : null)
@@ -956,11 +957,13 @@ export class DecoIterator {
         let atom = !shape.hasContent
         if (atom) {
           walker.node(node!, shape, wrappers, pos + node.length > to ? to - pos : undefined)
+          if (pos + node.length > to)
+            atomParent = Pos.Plot.create(parent, node, pos, index)
+          return false
         } else {
           walker.enter(node!, shape as DecoElt, wrappers)
           this.widgets(node.tag, WidgetPlace.Start, walker)
         }
-        return !atom
       },
       leavePlot: tag => {
         if (started && !atomParent) this.widgets(tag, WidgetPlace.End, walker)
@@ -973,7 +976,7 @@ export class DecoIterator {
     if (inclusiveStart && !atomParent) {
       let before = pos.nodeBefore
       if (before) this.widgets(before.tag, WidgetPlace.After, walker)
-      else this.widgets(pos.parent.node.tag, WidgetPlace.Start, walker)
+      else this.widgets(pos.parent.tag, WidgetPlace.Start, walker)
     }
 
     for (; !iter.next().done;) {
@@ -982,7 +985,7 @@ export class DecoIterator {
         walker.nodePart(atomParent.node, end - pos.pos, done)
         pos = pos.advance(end - pos.pos)
         if (done) {
-          this.widgets(atomParent.node.tag, WidgetPlace.After, walker)
+          this.widgets(atomParent.tag, WidgetPlace.After, walker)
           atomParent = undefined
         }
         while (iter.point && iter.from < end) iter.next()
@@ -1006,6 +1009,10 @@ export class DecoIterator {
         }
       } else {
         pos = pos.walk(iter.to - iter.from, wrap)
+        if (pos.pos > iter.to) { // Atom at end of range
+          if (pos.pos > to) break
+          iter = new SpanIterator(this.rangeCursor, this.pointCursor, pos.pos, to, true)
+        }
       }
     }
     if (pos.pos < to) pos = pos.walk(to - pos.pos, wrap)
@@ -1015,9 +1022,9 @@ export class DecoIterator {
     } else {
       let after = pos.nodeAfter
       if (after) this.widgets(after!.tag, WidgetPlace.Before, walker)
-      else this.widgets(pos.parent.node.tag, WidgetPlace.End, walker)
+      else this.widgets(pos.parent.tag, WidgetPlace.End, walker)
     }
-    this.pos = pos
+    this.pos = pos.pos > to ? this.state.doc.resolve(to) : pos
   }
 
   tagShape(tag: Node.Tag, active: Decoration.Range[], fromPoint: ShapeDecoration | null) {

@@ -46,8 +46,8 @@ export namespace codeBlock {
   export const createOnBackticks = GardState.prec.high(Command.handler(enter, wg => {
     let {sel} = wg.state, parent = sel.head.parent
     if (!sel.selection.isCursor || !parent.node.isTextblock || sel.head.pos != parent.end ||
-        parent.node.length > 20 || parent.node.type == CodeBlock.type || !parent.parent ||
-        !wg.state.doc.schema.canContain(parent.parent.node.type, CodeBlock.type)) return false
+        parent.node.length > 20 || parent.type == CodeBlock.type || !parent.parent ||
+        !wg.state.doc.schema.canContain(parent.parent.type, CodeBlock.type)) return false
     let text = wg.state.textblockMap(sel.head.parent)
     let match = /^```\s*([^\s`]+\s*)?$/.exec(text.text)
     if (!match) return false
@@ -169,7 +169,7 @@ export namespace codeBlockLanguage {
   /// selection via the keyboard.
   export const selectLanguage: Command = wg => {
     let blk = wg.state.sel.head.textblockParent
-    if (!blk || blk.node.type != CodeBlock.type) return false
+    if (!blk || blk.type != CodeBlock.type) return false
     let sel = wg.nodeDOM(blk.before)?.querySelector("select.wg-code-language") as HTMLSelectElement
     if (!sel) return false
     sel.focus()

@@ -22,7 +22,7 @@ function setColor(wg: Wordgard, mark: Mark.Type<string>, value: string) {
       userEvent: "mark.add"
     })
   } else {
-    let changes: ChangeSet.Spec[] = []
+    let changes: ChangeSet.Change[] = []
     for (let {from, to} of selection.ranges) {
       state.doc.iterate(from, to, (node, pos) => {
         let has = mark.isInSet(node.marks)

@@ -38,8 +38,8 @@ export class Elt<T = string> {
   }
 
   /// Create an element, specifying the attributes as an object. Both
-  /// the set of attributesand the array of children are optional. The
-  /// literal number 0 is used to indicate a content hole in the
+  /// the set of attributes and the array of children are optional.
+  /// The literal number 0 is used to indicate a content hole in the
   /// array of children.
   static mk<T = string>(name: string, children?: (T | 0 | Elt<T>)[]): Elt<Exclude<T, Elt<any> | 0>>
   static mk<T = string>(name: string, attrs: Record<string, string>,

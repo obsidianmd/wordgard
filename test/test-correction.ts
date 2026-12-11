@@ -33,16 +33,53 @@ describe("Correction", () => {
     ist(notified.join(), "0,0")
   })
 
-  it("is notified of property changes", () => {
-    let notified: number[] = []
+  it("is notified of mark changes", () => {
+    let notified: string[] = []
     let s = GardState.create({
       doc: doc(p("abc ", em("def"))),
-      config: Correction.onMarks(Leaf.Text, node => { notified.push(node.pos); return null })
+      config: Correction.onMarks(Leaf.Text, node => {
+        notified.push(node.pos + "-" + (node.pos + node.node.length))
+        return null
+      })
     })
     s = s.update({changes: {from: 5, to: 8, remove: Emphasis}}).state
-    ist(notified.join(), "1")
-    s = s.update({changes: {from: 1, to: 4, add: Strong}}).state
-    ist(notified.join(), "1,1")
+    ist(notified.join(), "5-8")
+    s = s.update({changes: {from: 1, to: 6, add: Strong}}).state
+    ist(notified.join(), "5-8,1-6")
+  })
+
+  it("notices child list changes on joins", () => {
+    let notified = false
+    let s = GardState.create({
+      doc: doc(p("abc"), p("def")),
+      config: Correction.onChildList(Doc, node => { notified = true; return null })
+    })
+    s.update({changes: {from: 4, to: 6}}).state
+    ist(notified)
+  })
+
+  it("doesn't report descendent changes as child list changes", () => {
+    let notified = false
+    let s = GardState.create({
+      doc: doc(blockquote(p("abc"), p("def")), blockquote(blockquote(p("wow")))),
+      config: Correction.onChildList(Doc, node => { notified = true; return null })
+    })
+    s = s.update({changes: [{from: 5, to: 10}, {from: 15, insert: [Leaf.text("...")]}]}).state
+    ist(!notified)
+  })
+
+  it("reports all types of corrections for newly inserted nodes", () => {
+    let notified = [0, 0, 0]
+    let s = GardState.create({
+      doc: doc(p()),
+      config: [
+        Correction.onChildList(Paragraph, node => { notified[0]++; return null }),
+        Correction.onContent(Paragraph, node => { notified[1]++; return null }),
+        Correction.onMarks(Paragraph, node => { notified[2]++; return null })
+      ]
+    })
+    s = s.update({changes: {from: 0, insert: [p("!")]}}).state
+    ist(notified.join(), "1,1,1")
   })
 
   it("can apply corrections", () => {
