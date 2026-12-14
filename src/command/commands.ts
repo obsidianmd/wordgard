@@ -30,7 +30,10 @@ export const insertText: Command.Pure<{from: number, to: number, insert: string,
     changes: isSel ? selection.replaceWith(insert ? Leaf.text(insert, marks) : [])
       : {from, to, fit: insert ? [Leaf.text(insert, marks)] : []},
     scrollIntoView: true,
-    selection: (cx, changes) => GardSelection.near(cx, changes.mapPos(to, 1), -1),
+    selection: (cx, changes) => {
+      let found = changes.findInserted(t => t.is(Leaf.Text) && t.param == insert)
+      return GardSelection.near(cx, found == null ? changes.mapPos(to, 1) : found + insert.length, -1)
+    },
     userEvent
   }
 }
