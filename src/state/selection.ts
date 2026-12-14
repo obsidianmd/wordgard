@@ -132,7 +132,7 @@ export abstract class GardSelection {
   /// direction in which to scan first. If there's no normal position
   /// in that direction, the other side will also be tried.
   static near(cx: GardSelection.Context, pos: number, side: -1 | 1 = 1, bias: -1 | 1 = 1) {
-    let norm = findNormalAt(cx, pos, bias ?? side, side)
+    let norm = findNormalAt(cx, pos, bias, side)
     return GardSelection.cursor(norm.pos, norm.side)
   }
 
