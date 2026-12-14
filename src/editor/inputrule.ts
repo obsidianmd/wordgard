@@ -84,7 +84,7 @@ export class InputRule {
         let outer = from.parent.parent
         if (!outer || !state.schema.canContain(outer.type, block.type)) return null
         return {
-          changes: [{from: from.pos - 1, to: to.pos, insert: [block]}],
+          changes: [{from: from.pos - 1, to: to.pos, insert: [state.schema.withMarksFrom(from.parent.tag, block)]}],
           annotations: history.isolate.of(true)
         }
       },
