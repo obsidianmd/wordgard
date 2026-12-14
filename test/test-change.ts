@@ -324,6 +324,18 @@ describe("ChangeSet", () => {
       let ch = ChangeSet.create(d, {from: 4, fit: [p("c"), Plot.End, Plot.End, Plot.End]})
       ist(ch.apply(d), doc(blockquote(p("a"), p("c"), p("b"))), eq)
     })
+
+    it("doesn't allow excess close tokens to break up an isolating node", () => {
+      let d = tdoc(table(tr(tdB(p("a")), tdB(p("b")))))
+      let ch = ChangeSet.create(d, {from: 5, fit: doc(ul(li(p("x"))), p("y")).slice(3, 9)})
+      ist(ch.apply(d), tdoc(table(tr(tdB(p("ax"), p("y")), tdB(p("b"))))), eq)
+    })
+
+    it("doesn't excess close tokens to break up an isolating node when they match it", () => {
+      let d = tdoc(table(tr(tdB(p("a")), tdB(p("b")))))
+      let ch = ChangeSet.create(d, {from: 5, fit: d.slice(4, 10)})
+      ist(ch.apply(d), tdoc(table(tr(tdB(p("aa")), tdB(p("b")), tdB(p("b"))))), eq)
+    })
   })
 
   describe("compose", () => {

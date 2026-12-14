@@ -924,7 +924,8 @@ function compose(
 const enum FitFlag {
   None = 0,
   NeedsChild = 1,
-  Synthetic = 2
+  Synthetic = 2,  // Inserted as a fit wrapper
+  Frozen = 4      // Must not be closed
 }
 
 class FitLevel {
@@ -1161,9 +1162,13 @@ class ChangeFitter implements Pos.Walker, SliceWalker {
       this.patch(1)
     } else if (this.stack.length > 1) {
       let {top} = this
-      if (top.flags & FitFlag.NeedsChild) this.patch(0, this.schema.createDefault(top.type))
-      this.stack.pop()
-      if (inserting) this.stackDelta--
+      if (top.flags & FitFlag.Frozen) {
+        this.patch(1)
+      } else {
+        if (top.flags & FitFlag.NeedsChild) this.patch(0, this.schema.createDefault(top.type))
+        this.stack.pop()
+        if (inserting) this.stackDelta--
+      }
     } else {
       this.patch(1)
     }
@@ -1193,7 +1198,6 @@ class ChangeFitter implements Pos.Walker, SliceWalker {
 
   // These three are called by Pos.advance while moving through an
   // unchanged range (Pos.Walker interface)
-
   skip(node: Node) { this.insert(node) }
   enterPlot(node: Plot) { this.enter(node.tag, false) }
   leavePlot() { this.leave(false) }
@@ -1315,7 +1319,7 @@ function isFitBarrier(plot: Plot.Type) {
   return plot.isolating || plot.isInline
 }
 
-function finishFit(doc: Plot.Doc, from: Pos, to: Pos, tokens: readonly Token[]) {
+function finishFit(doc: Plot.Doc, from: Pos, to: Pos, tokens: readonly Token[], floor = -1) {
   // Use difference between the depth introduced by the tokens and the
   // depth difference of the replaced range to drop close tokens when
   // needed.
@@ -1344,8 +1348,11 @@ function finishFit(doc: Plot.Doc, from: Pos, to: Pos, tokens: readonly Token[]) 
     addSection(sections, data, from.pos, -1, null)
     fitter.preserved(0, from.pos, false)
   }
+  let floorLevel = floor > -1 ? fitter.stack[fitter.stack.length - 1 - floor] : null
+  if (floorLevel) floorLevel.flags |= FitFlag.Frozen
   addSection(sections, data, to.pos - from.pos, sliceLen(tokens), tokens)
   fitter.replaced(tokens, from.pos, to.pos)
+  if (floorLevel) floorLevel.flags &= ~FitFlag.Frozen
   if (joinPos > to.pos) {
     fitter.preserved(to.pos, joinPos, false)
     addSection(sections, data, joinPos - to.pos, -1, null)
@@ -1380,7 +1387,8 @@ function fitChange(doc: Plot.Doc, fromPos: number, toPos: number, slice: Slice):
 
   if (fitted.useContext)
     content = (context.slice(0, fitted.useContext) as Token[]).reverse().concat(content)
-  return finishFit(doc, fitted.from, fitted.to, content)
+
+  return finishFit(doc, fitted.from, fitted.to, content, findFitFloor(fitted.from, slice))
 }
 
 // Fit a change that spans across two textblocks, and should join them
@@ -1500,6 +1508,34 @@ function placeChange(doc: Plot.Doc, from: Pos, to: Pos, tokens: readonly Token[]
   }
 
   return {from: from, to: to, useContext: 0}
+}
+
+function getExcessAtomCloseTokens(slice: Slice): Plot.Type[] {
+  if (!slice.context.length) return []
+  let found: Plot.Type[] = [], depth = 0, minDepth = 0
+  for (let token of slice.content) {
+    if (token.tokenType == Token.Type.Open) depth++
+    else if (token.tokenType == Token.Type.Close) minDepth = Math.min(--depth, minDepth)
+  }
+  for (let i = -1, index = slice.context.length - 1; i >= minDepth && index >= 0; i--, index--) {
+    let plot = slice.context[index]
+    if (plot.type.isolating) found.push(plot.type)
+  }
+  return found
+}
+
+// Find the closest isolating node around `from` that should never be
+// closed by the slice's content. Return a depth offset.
+function findFitFloor(from: Pos, slice: Slice) {
+  let excess: Plot.Type[] | undefined
+  for (let {parent} = from, off = 0; parent.parent; parent = parent.parent, off++) {
+    if (parent.type.isolating) {
+      if (!excess) excess = getExcessAtomCloseTokens(slice)
+      if (excess.length && excess[0] == parent.type) excess.shift()
+      else return off
+    }
+  }
+  return -1
 }
 
 function fitDeletion(doc: Plot.Doc, from: Pos, to: Pos) {
