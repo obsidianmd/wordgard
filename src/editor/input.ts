@@ -370,6 +370,8 @@ export class InputState {
     if (!comp || !(comp.target = this.findComposition(comp.target))) return null
     let value = comp.target.nodeValue!
     let fromB = this.posAtDOM(comp.target, 0, 1), toB = fromB + value.length
+    if (toB > wg.state.doc.length || wg.state.doc.textContent({from: fromB, to: toB}) != value)
+      return null
     let disrupted = false
     this.domMapping.iterChanges((fA, tA, fB, tB) => {
       if (fB < toB && tB > fromB) disrupted = true
