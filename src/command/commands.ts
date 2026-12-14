@@ -537,11 +537,15 @@ export const moveByUnit: Command.Pure<{dir: "left" | "right" | "forward" | "back
   } else {
     let next: GardSelection | null = selection.nextNormalCursor(state, forward)
     if (!next) return false
-    if (!extend) state.doc.iterate(Math.min(selection.head, next.head), Math.max(selection.head, next.head), (node, pos) => {
-      if (node.type.isSelectable && state.isAtom(node.type))
-        next = GardSelection.node(pos, node)
-      if (node.isPlot) return !node.type.isolating
-    })
+    if (!extend) {
+      let from = Math.min(selection.head, next.head), to = Math.max(selection.head, next.head)
+      state.doc.iterate(from, to, (node, pos) => {
+        if (node.type.isSelectable && state.isAtom(node.type))
+          next = GardSelection.node(pos, node)
+        if (node.isPlot && node.type.isolating && !(pos < from && pos + node.length > to))
+          return false
+      })
+    }
     return setSelection(extend ? extendSel(selection, next as GardSelection.Text) : next)
   }
 }
