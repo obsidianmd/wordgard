@@ -157,10 +157,13 @@ function ensureAnchor(regexp: RegExp) {
 }
 
 function applyString(text: string) {
-  return (state: GardState, match: InputRule.MatchArray) => ({
-    changes: {from: match[0].from.pos, to: match[0].to.pos, insert: text ? [Leaf.text(text)] : undefined},
-    annotations: history.isolate.of(true)
-  })
+  return (state: GardState, match: InputRule.MatchArray) => {
+    let {from, to} = match[0]
+    return {
+      changes: {from: from.pos, to: to.pos, insert: text ? [Leaf.text(text, from.marks(to))] : undefined},
+      annotations: history.isolate.of(true)
+    }
+  }
 }
 
 function getGroupIndices(match: RegExpMatchArray): ([number, number] | undefined)[] {
