@@ -489,7 +489,11 @@ export function doPaste(
   if (slice) {
     wg.dispatch({
       changes: {from, to, fit: slice},
-      selection: targetRange ? undefined : (cx, changes) => GardSelection.near(cx, changes.mapPos(to, 1), -1),
+      selection: targetRange ? undefined : (cx, changes) => {
+        let end = -1
+        changes.iterChangedRanges((fromA, toA, fromB, toB) => { if (end < 0) end = toB })
+        return end < 0 ? null : GardSelection.near(cx, end, -1)
+      },
       userEvent: "input.paste",
       scrollIntoView: !targetRange
     })
