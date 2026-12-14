@@ -469,7 +469,7 @@ export class Wordgard {
     let elt = ((this.root as any).elementFromPoint ? this.root : this.dom.ownerDocument)
                 .elementFromPoint(coords.x, coords.y)
     let tile = (elt && this.docTile.nearest(elt)) || this.docTile
-    let result = tile.posAtCoords(this.state, coords.x, coords.y)
+    let result = tile.posAtCoords(this.viewState.flushedState, coords.x, coords.y)
     for (let tr of this.viewState.pending) result = result.map(tr.changes)
     return result
   }

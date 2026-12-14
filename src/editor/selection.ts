@@ -81,7 +81,7 @@ export function moveVertically(
       let rect = (blockTile.dom as Element).getBoundingClientRect()
       if (forward ? y < rect.top : y > rect.bottom) y = forward ? rect.top : rect.bottom
       while (forward ? rect.bottom >= y : rect.top <= y) {
-        let found = blockTile.posAtCoords(wg.state, x, y)
+        let found = blockTile.posAtCoords(wg.viewState.flushedState, x, y)
         if (!found.vertOutside && found.pos != start.head) return GardSelection.cursor(found.pos, found.side, goalColumn)
         y += forward ? Y_STEP : -Y_STEP
       }
