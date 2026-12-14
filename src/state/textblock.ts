@@ -102,8 +102,8 @@ export class TextblockMap {
         off -= len
         idx += len
       } else if (flag == Section.Atom) {
-        off = Math.max(0, off - len)
-        if (off < 0) return idx
+        if (off < len) return idx
+        off -= len
         idx++
       } else {
         if (off > 0) off--
@@ -173,8 +173,8 @@ export class TextblockMap {
     if (nextIndex < span.from || nextIndex > span.to) nextIndex = spanEnd
     if (skipped) skipped[0] = this.text.slice(Math.min(startIndex, nextIndex), Math.max(startIndex, nextIndex))
 
-    let nextSpan = spanI == (forward ? order.length - 1 : 0) ? null : order[spanI + (forward ? 1 : -1)]
     if (nextIndex == spanEnd) {
+      let nextSpan = spanI == (forward ? order.length - 1 : 0) ? null : order[spanI + (forward ? 1 : -1)]
       // End of line
       if (!nextSpan) return forward ? {pos: this.start + this.node.contentLength, side: 1}
         : {pos: this.start, side: -1}
