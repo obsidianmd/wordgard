@@ -214,7 +214,7 @@ export const transposeChars: Command.Pure = ({state}) => {
   let lenAfter = findClusterBreak(after.param, 0)
   return {
     changes: [{from: head - lenBefore, to: head},
-              {from: head + lenAfter, insert: [Leaf.text(before.param.slice(before.param.length - lenBefore))]}],
+              {from: head + lenAfter, insert: [Leaf.text(before.param.slice(before.param.length - lenBefore), before.marks)]}],
     selection: GardSelection.cursor(head + lenAfter, -1),
     scrollIntoView: true,
     userEvent: "transpose"
