@@ -128,6 +128,7 @@ function readClipboardText(state: GardState, text: string, context: Pos, plain: 
 // elements for innerHTML to work. I.e. if you do `div.innerHTML =
 // "<td>..</td>"` the table cells are ignored.
 const wrapMap: {[node: string]: string[]} = {
+  __proto__: null as any,
   thead: ["table"],
   tbody: ["table"],
   tfoot: ["table"],
