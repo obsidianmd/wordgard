@@ -174,9 +174,9 @@ function getCursorInfo(wg: Wordgard, plugin: CursorLayer, cont: (info: CursorInf
       let {tile} = wg.docTile.resolve(pos, 1)
       if (tile instanceof TextTile) {
         let rects = textRange(tile.dom, 0, tile.length).getClientRects()
-        foundNode = tile.dom
         for (let i = 0; i < rects.length; i++) {
           foundRect = rects[i]
+          foundNode = tile.dom
           if (vertOverlap(foundRect, rect)) break scan
         }
       }
