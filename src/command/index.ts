@@ -96,6 +96,7 @@ export {
   liftEmptyBlock,
   liftTextblock,
   splitTextblock,
+  createTextblock,
   enterInCode,
   deleteSelection,
   deleteBackward,

@@ -3,7 +3,8 @@ import {GardSelection, GardState, Transaction} from "wordgard/state"
 import {type Wordgard} from "wordgard/editor"
 import {Alignment, Direction, Emphasis, Strong, Underline} from "wordgard/types"
 import {Command} from "./command"
-import {joinForward, joinBackward, liftEmptyBlock, liftTextblock, enterInCode,
+import {joinForward, joinBackward, liftEmptyBlock, liftTextblock,
+        createTextblock, enterInCode,
         clearNonFitting, autoJoinBlocks,
         deleteSelection, deleteEmptyPlot, deleteForward, deleteBackward,
         splitTextblock, joinListItems, findUnwrappable, doUnwrapBlock,
@@ -65,26 +66,7 @@ export const insertLineBreak: Command.Pure = ({state}) => {
 /// splitTextblock}.
 export const enter: Command.Pure = ({state}) => {
   if (state.readOnly) return false
-  let {sel, doc} = state
-
-  // When not in an inline context, try to create new empty textblock
-  if (!sel.head.parent.node.inlineContent || !sel.anchor.parent.node.inlineContent) {
-    let {from, to} = sel
-    let wrap = doc.schema.findWrapping(from.parent.type, Leaf.Text)
-    if (!wrap) return false
-    let content: Plot[] = []
-    for (let i = wrap.length - 1; i >= 0; i--) content = [wrap[i].create(content)]
-    let changes = ChangeSet.create(state.doc, {from: from.pos, to: to.pos, fit: content})
-    let placed = content.length ? changes.findInserted(t => t == content[0].tag) : null
-    return {
-      changes,
-      selection: placed != null ? (cx => GardSelection.near(cx, placed + wrap.length, -1, -1)) : undefined,
-      scrollIntoView: true,
-      userEvent: "insert.textblock"
-    }
-  }
-
-  return enterInCode(state) || liftEmptyBlock(state) || splitTextblock(state)
+  return createTextblock(state) || enterInCode(state) || liftEmptyBlock(state) || splitTextblock(state)
 }
 
 /// Delete the selection, or the unit after or before the selection.

@@ -53,6 +53,31 @@ function liftBlock(state: GardState, block: Pos.Plot): Transaction.Spec | false 
   return false
 }
 
+/// Unless both ends of the selection are in inline context, try to
+/// create a wrapping node that allows inline content at the start of
+/// the selection, and replace the selection with it, putting the
+/// cursor inside.
+export function createTextblock(state: GardState): Transaction.Spec | false {
+  let {sel, doc} = state
+  // When not in an inline context, try to create new empty textblock
+  if (sel.head.parent.node.inlineContent && sel.anchor.parent.node.inlineContent)
+    return false
+
+  let {from, to} = sel
+  let wrap = doc.schema.findWrapping(from.parent.type, Leaf.Text)
+  if (!wrap) return false
+  let content: Plot[] = []
+  for (let i = wrap.length - 1; i >= 0; i--) content = [wrap[i].create(content)]
+  let changes = ChangeSet.create(state.doc, {from: from.pos, to: to.pos, fit: content})
+  let placed = content.length ? changes.findInserted(t => t == content[0].tag) : null
+  return {
+    changes,
+    selection: placed != null ? (cx => GardSelection.near(cx, placed + wrap.length, -1, -1)) : undefined,
+    scrollIntoView: true,
+    userEvent: "insert.textblock"
+  }
+}
+
 /// If the selection is in a {@link Plot.Spec.preserveWhitespace
 /// `preserveWhitespace`} textblock, replace the selected content with
 /// a {@link Schema.lineBreak line break}.
