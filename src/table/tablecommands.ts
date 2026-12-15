@@ -103,7 +103,7 @@ export const deleteColumn: Command.Pure = ({state}) => {
     return {
       changes: {from: map.tablePos, to: map.tablePos + map.table.length, fit: []},
       selection: cx => GardSelection.near(cx, map.tablePos, 1, -1),
-      userevent: "delete.table"
+      userEvent: "delete.table"
     }
   }
 
