@@ -156,7 +156,7 @@ function isolateHorizontally(schema: Schema, map: TableMap, startRow: number, en
       let topCols = col - rect.startCol, botCols = rect.endCol - col
       changes.push(topCols == 1 ? {from: pos, remove: ColSpan.isInSet(node.marks)!} : {from: pos, add: ColSpan.of(topCols)})
       let split = node.tag.withMarks(botCols == 1 ? ColSpan.removeFromSet(node.marks) : ColSpan.of(botCols).addToSet(node.marks))
-      changes.push({from: map.cellInsertionPos(col, row), insert: [schema.createAndFill(split)]})
+      changes.push({from: map.cellInsertionPos(rect.endCol, rect.startRow), insert: [schema.createAndFill(split)]})
       row = rect.endRow
     } else {
       row++
