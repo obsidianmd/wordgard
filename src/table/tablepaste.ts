@@ -232,7 +232,7 @@ export function handleTablePaste(state: GardState, slice: Slice, drop?: number) 
     let cx = tableContext(state, drop), cells
     if (!cx || !(cells = pastedCells(schema, slice))) return false
     let rect = cx.map.cellRect(cx.cells[0])
-    return insertCells(state, cx.map, rect.startCol, rect.startRow, cells, drop == null ? "drop" : "paste")
+    return insertCells(state, cx.map, rect.startCol, rect.startRow, cells, drop == null ? "paste" : "drop")
   }
 }
 
