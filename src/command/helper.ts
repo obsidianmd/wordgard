@@ -14,7 +14,7 @@ export function liftEmptyBlock(state: GardState, splitListItem = true): Transact
 
   if (splitListItem && block.parent?.parent && block.index && block.parent.parent.type.hasRole(Node.Role.List))
     return {
-      changes: {from: block.before, insert: [Plot.End, block.parent.tag]},
+      changes: {from: block.before, insert: [Plot.End, block.parent.tag.split(true)]},
       scrollIntoView: true,
       userEvent: "split.list"
     }
