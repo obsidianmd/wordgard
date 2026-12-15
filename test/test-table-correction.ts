@@ -57,4 +57,12 @@ describe("tables.correction", () => {
          doc(table(tr(td("a"), td("b"), rowspan(2, td("c"))),
                    tr(td("d"), td("x")),
                    tr(td("e"), td(), td())))))
+
+  it("can correct an overlap that happens across several rows", () =>
+    test(doc(table(tr(td("a"), rowspan(3, td("b")), td("c")),
+                   tr(rowspan(2, colspan(2, td("d"))), td("e")),
+                   tr(td("f")))),
+         doc(table(tr(td("a"), rowspan(3, td("b")), td("c")),
+                   tr(td("d"), td("e")),
+                   tr(td(), td("f"))))))
 })

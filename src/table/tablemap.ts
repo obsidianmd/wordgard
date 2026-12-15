@@ -207,18 +207,19 @@ function computeMap(table: Plot) {
         width += exceed
         mapPos += row * exceed
       }
+      let didCollide = false
       for (let h = 0; h < rowSpan; h++) {
         if (h + row >= height) {
           (problems || (problems = [])).push({type: "overlong_rowspan", pos, n: rowSpan - h})
           break
         }
-        let start = mapPos + (h * width), collided = 0
+        let start = mapPos + (h * width)
         for (let w = 0; w < colSpan; w++) {
           if (map[start + w] == 0) map[start + w] = pos
-          else collided++
+          else didCollide = true
         }
-        if (collided) (problems || (problems = [])).push({type: "collision", pos})
       }
+      if (didCollide) (problems || (problems = [])).push({type: "collision", pos})
       mapPos += colSpan
       col += colSpan
       pos += cellNode.length
