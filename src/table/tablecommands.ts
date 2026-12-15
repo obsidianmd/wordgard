@@ -9,9 +9,9 @@ import {CellSelection} from "./cellselection"
 export function tableContext(state: GardState, pos?: number) {
   let table: Pos.Plot | undefined, cells: number[] | undefined
   if (pos != null || !(state.selection instanceof CellSelection)) {
-    let ref = pos != null ? state.doc.resolve(pos) : state.sel.head
+    let [ref, other] = pos == null ? [state.sel.head, state.selection.anchor] : [state.doc.resolve(pos), pos]
     let cellPos = ref.matchingParent(node => state.schema.matchNode(node.type, Node.Group.TableCell))
-    if (cellPos && cellPos.parent?.parent) {
+    if (cellPos && cellPos.parent?.parent && other >= cellPos.start && other <= cellPos.end) {
       table = cellPos.parent.parent
       cells = [cellPos.before]
     }
