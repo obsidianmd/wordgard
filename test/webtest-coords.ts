@@ -1,7 +1,7 @@
 import {Wordgard} from "wordgard/editor"
 import {GardSelection} from "wordgard/state"
 import {Table, TableRow, Cell} from "wordgard/types"
-import {Schema} from "wordgard/doc"
+import {Schema, Plot, Node} from "wordgard/doc"
 import ist from "ist"
 import {tempEditor} from "./tempview.ts"
 import {basicSchema,basicBuilders, builder} from "./schema.ts"
@@ -197,5 +197,20 @@ describe("moveVertically", () => {
     let up = wg.moveVertically(s(4), false)!
     ist(up.head, 3)
     ist(wg.moveVertically(up, false)?.head, 1)
+  })
+
+  it("stops at cursor barriers", () => {
+    let barrier = builder(Plot.define("BarrierBlock", {
+      blockContent: Node.Group.Content,
+      cursorBarrier: true,
+      shape: {element: "section"}
+    }))
+    Plot.Doc.noValidate(() => {
+      let wg = tempEditor(doc(p("a"), barrier(pre("b")), p("c")))
+      ist(wg.moveVertically(s(1), true)?.head, 4)
+      ist(wg.moveVertically(s(5), false)?.head, 4)
+      ist(wg.moveVertically(s(6), true)?.head, 7)
+      ist(wg.moveVertically(s(9), false)?.head, 7)
+    })
   })
 })

@@ -21,8 +21,15 @@ let InlineLeaf = Plot.define("InlineLeaf", {
   inlineContent: true,
   shape: {atom: true, element: "var"}
 }), leaf = builder(InlineLeaf)
+let BarrierBlock = Plot.define("BarrierBlock", {
+  blockContent: Node.Group.Content,
+  group: Node.Group.Content,
+  cursorBarrier: true,
+  shape: {element: "section"}
+}), barrier = builder(BarrierBlock)
 
-const schema = Schema.define([...basicSchema.nodes, ...basicSchema.marks, Iso, Inline, InlineLeaf,
+const schema = Schema.define([...basicSchema.nodes, ...basicSchema.marks,
+                              Iso, Inline, InlineLeaf, BarrierBlock,
                               Table, TableRow, Cell, HeaderCell])
 const doc = builder(schema)
 
@@ -117,6 +124,10 @@ describe("GardSelection", () => {
     it("can move over inline leaves", () => {
       testNormal(doc(p(0, leaf("ab"), 1, "c", 2, "d", 3, leaf("ef"), 4, leaf("gh"), 5, "i", 6, leaf("jk"), 7)),
                  {testNear: false})
+    })
+
+    it("stops when entering or leaving a cursor barrier block", () => {
+      testNormal(doc(p(0, "a", 1), barrier(2, pre(3, "b", 4), 5), p(6, "c", 7)))
     })
 
     describe("bidi", () => {
