@@ -635,7 +635,7 @@ export class Wordgard {
   /// applied. Scroll handlers should never initiate editor updates.
   static scrollHandler = GardState.Facet.define<(
     wg: Wordgard,
-    target: {from: number, to: number} & Wordgard.ScrollSpec
+    target: {from: number, to: number, spec: Required<Wordgard.ScrollSpec>}
   ) => boolean>({name: "scrollHandler"})
 
   /// Allows you to provide a function that should be called when the
