@@ -904,7 +904,7 @@ const baseHandlers: {[e in keyof HTMLElementEventMap]?: (wg: Wordgard, event: HT
     if (wg.state.facet(dropHandler).some(f => f(wg, event, dropPos, del, slice)))
       return true
     let ins = {from: dropPos, fit: slice}
-    let changes = ChangeSet.create(wg.state.doc, del ? [del, ins] : ins)
+    let changes = ChangeSet.create(wg.state.doc, del ? {merge: [del, ins]} : ins)
     wg.focus()
     wg.dispatch({
       changes,
