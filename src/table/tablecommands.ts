@@ -111,7 +111,7 @@ export const deleteColumn: Command.Pure = ({state}) => {
   for (let row = 0; row < map.height; row++) {
     for (let col = rect.startCol; col < rect.endCol;) {
       let cell = map.cellAt(col, row)
-      if (cell == null) continue
+      if (cell == null) { col++; continue }
       let node = map.getCell(cell), span = node.mark(ColSpan) ?? 1
       if (col == rect.startCol && col > 0 && map.cellAt(col - 1, row) == cell) {
         // Part of a col-spanning cell starting before this col

@@ -113,7 +113,8 @@ export class TableMap {
   /// given row and column (which must be in bounds for the table).
   cellAt(col: number, row: number) {
     let {width, map} = this.data
-    return map[col + row * width] + this.start || null
+    let pos = map[col + row * width]
+    return pos ? pos + this.start : null
   }
 
   /// Get the position at the start of the given row (which may be
