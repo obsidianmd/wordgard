@@ -2,6 +2,7 @@ import {Plot, Node, Leaf, ChangeSet, Mark, Pos, ValidationError, Slice, Token} f
 import {findClusterBreak} from "@marijn/find-cluster-break"
 import {TextblockMap} from "./textblock"
 import type {GardState} from "./state"
+import {BidiSpan} from "./bidi"
 
 import wgNode = Node
 
@@ -560,20 +561,60 @@ function findNormalAt(cx: GardSelection.Context, pos: number, bias: -1 | 1, defa
 
 function skipWord(cx: GardSelection.Context, start: number, side: -1 | 1, forward: boolean) {
   let last: {pos: number, side: -1 | 1} | null = null
+  let block: TextblockMap | null = null
   for (let pos = start, visually = cx.config.visualCursorMotion;;) {
-    let block = cx.doc.resolve(pos).textblockParent
+    if (pos < 0 || pos > cx.doc.length) return last
+    if (block && (pos < block.start || pos > block.end)) {
+      block = null
+      side = forward ? -1 : 1
+    }
+    if (!block) {
+      let textblock = cx.doc.resolve(pos).textblockParent
+      block = textblock && TextblockMap.get(cx, textblock.start, textblock.node)
+    }
     if (!block) {
       let next = scanNormalFrom(cx, pos, side, forward)
       if (!next) return last
       ;({pos, side} = next)
+    } else if (visually) {
+      let index = block.toIndex(pos)
+      let spanI = BidiSpan.find(block.order, index, side), span = block.order[spanI]
+      if (forward && index == span.side(true, block.ltr)) {
+        if (spanI == block.order.length - 1) {
+          pos = block.end + 1
+          continue
+        }
+        span = block.order[++spanI]
+        pos = block.fromIndex(span.side(false, block.ltr))
+      } else if (!forward && index == span.side(false, block.ltr)) {
+        if (!spanI) {
+          pos = block.start - 1
+          continue
+        }
+        span = block.order[--spanI]
+        pos = block.fromIndex(span.side(true, block.ltr))
+      }
+      let dir: -1 | 1 = (span.ltr == block.ltr) == forward ? 1 : -1
+      let group = groupAt(block, pos, dir)
+      if (!group) {
+        pos = forward ? block.end + 1 : block.start - 1
+      } else {
+        let end = dir < 0 ? Math.max(block.fromIndex(span.from), group.from) : Math.min(block.fromIndex(span.to), group.to)
+        pos = end
+        side = -dir as -1 | 1
+        last = {pos, side}
+        if (group.type == "word") return last
+      }
     } else {
-      let map = TextblockMap.get(cx, block.start, block.node)
-      let next = map.skipWord(pos, side, forward, visually)
-      if (next) return next
-      if (!block.parent) return last
-      let end: {pos: number, side: -1 | 1} = forward ? {pos: block.end, side: 1} : {pos: block.start, side: -1}
-      if (end.pos != start) last = end
-      pos = forward ? block.after : block.before
+      let group = groupAt(block, pos, forward ? 1 : -1)
+      if (!group) {
+        pos = forward ? block.end + 1 : block.start - 1
+      } else {
+        pos = forward ? group.to : group.from
+        side = forward ? -1 : 1
+        last = {pos, side}
+        if (group.type == "word") return last
+      }
     }
   }
 }

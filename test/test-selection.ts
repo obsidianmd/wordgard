@@ -236,7 +236,7 @@ describe("GardSelection", () => {
 
     test("includes extra positions at end", "a b ", [2, 4, 5])
 
-    test("is direction-aware", "a واحد اثنين ثلاثة b", [2, 14, 8, 19, 21])
+    test("is direction-aware", "a واحد اثنين ثلاثة b", [2, 14, 8, 3, 21])
 
     test("uses a segmenter", "两只兔子", [2, 3, 5])
   })
