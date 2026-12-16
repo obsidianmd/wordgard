@@ -1343,7 +1343,7 @@ function finishFit(doc: Plot.Doc, from: Pos, to: Pos, tokens: readonly Token[], 
     deltaTokens++
   }
   while (end.parent.type.isInline) end = end.parent.posAfter
-  if (end.parent.type.inlineContent) end = end.parent.posAfter
+  if (end.parent.type.inlineContent && end.parent.parent) end = end.parent.posAfter
   let joinPos = end.pos
   while (deltaTokens < deltaEnd && end.isAtEnd(end.parent) && end.parent.parent) {
     deltaEnd--
