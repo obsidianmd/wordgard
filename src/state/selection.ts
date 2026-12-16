@@ -578,41 +578,49 @@ function skipWord(cx: GardSelection.Context, start: number, side: -1 | 1, forwar
   }
 }
 
-export function wordAt(state: GardState, pos: number, bias: -1 | 1) {
-  let res = state.doc.resolve(pos)
-  if (!res.parent.node.inlineContent) return null
-  let start = pos, end = pos, text = ""
-  scanBack: for (let i = res.index - (res.inText ? 0 : 1), cur = res.nodeBefore; cur;) {
-    if (!cur.is(Leaf.Text)) break
-    for (let j = cur.length; j > 0;) {
-      let next = findClusterBreak(cur.param, j, false)
-      let ch = cur.param.slice(next, j)
-      if (!/\p{L}|\p{N}/u.test(ch)) break scanBack
-      text = ch + text
-      start -= (j - next)
-      j = next
+type GroupType = "word" | "space" | "other"
+
+function charType(ch: string): GroupType | null {
+  return ch == "\ufffc" ? null : /\s/.test(ch) ? "space" : /\p{L}|\p{N}/u.test(ch) ? "word" : "other"
+}
+
+// Find the word or group of all-whitespace/all-non-whitespace/letter
+// characters at the given position and side, if any.
+//
+// When there is a group boundary precisely at the position, if bias
+// is 0, prefer the side that has a word or, failing that,
+// non-whitespace. Otherwise, only use the group at the given side.
+export function groupAt(
+  block: TextblockMap, pos: number, bias: -1 | 0 | 1
+): {from: number, to: number, type: "word" | "space" | "other"} | null {
+  let index = block.toIndex(pos)
+  let typeBefore = index == 0  ? null : charType(block.text[index - 1])
+  let typeAfter = index == block.text.length ? null : charType(block.text[index])
+  let type: GroupType | null
+  if (typeBefore == typeAfter || bias < 0) {
+    type = typeBefore
+  } else if (bias > 0) {
+    type = typeAfter
+  } else {
+    type = typeBefore == "word" || typeAfter == "word" ? "word"
+      : !typeBefore ? typeAfter : !typeAfter ? typeBefore : "other"
+  }
+  if (!type) return null
+
+  if (type != "space" && (Intl as any).Segmenter) {
+    let before = /[^\s\ufffc]*$/.exec(block.text.slice(0, index))!
+    let after = /^[^\s\ufffc]*/.exec(block.text.slice(index))!
+    let base = pos - before[0].length
+    let segments = new (Intl as any).Segmenter(undefined, {granularity: "word"}).segment(before[0] + after[0])
+    for (let seg of segments) if (seg.isWordLike) {
+      let from = seg.index + base, to = from + seg.segment.length
+      if (to >= pos && from <= pos && (!bias || (bias < 0 ? from < pos : to > pos)))
+        return {from, to, type: "word"}
     }
-    if (!i) break
-    cur = res.parent.content[--i]
   }
-  scanForward: for (let i = res.index + 1, cur = res.nodeAfter; cur;) {
-    if (!cur.is(Leaf.Text)) break
-    for (let j = 0; j < cur.length;) {
-      let next = findClusterBreak(cur.param, j, true)
-      let ch = cur.param.slice(j, next)
-      if (!/\p{L}|\p{N}/u.test(ch)) break scanForward
-      text += ch
-      end += (next - j)
-      j = next
-    }
-    if (i == res.parent.content.length) break
-    cur = res.parent.content[i++]
-  }
-  if (!(Intl as any).Segmenter) return GardSelection.undirectionalRange(start, end)
-  let best: any = null, local = pos - start
-  for (let segment of new (Intl as any).Segmenter(undefined, {granularity: "word"}).segment(text)) {
-    if (segment.isWordLike && segment.index <= local && segment.index + segment.segment.length >= local && (!best || bias > 0))
-      best = segment
-  }
-  return best ? GardSelection.undirectionalRange(start + best.index, start + best.index + best.segment.length) : null
+
+  let startI = index, endI = index
+  while (startI > 0 && charType(block.text[startI - 1]) == type) startI--
+  while (endI < block.text.length && charType(block.text[endI]) == type) endI++
+  return startI < endI ? {from: pos - (index - startI), to: pos + (endI - index), type} : null
 }

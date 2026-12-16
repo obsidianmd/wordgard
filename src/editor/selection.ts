@@ -54,7 +54,8 @@ export function rangeForClick(wg: Wordgard, pos: CoordPos, type: number): GardSe
   if (type == 1) { // Single click
     return GardSelection.near(wg.state, pos.pos, pos.side, pos.side)
   } else if (type == 2) { // Double click
-    return wg.state.wordAt(pos.pos, pos.side) || GardSelection.near(wg.state, pos.pos, pos.side)
+    let group = wg.state.groupAt(pos.pos, 0)
+    return group ? GardSelection.undirectionalRange(group.from, group.to) : GardSelection.near(wg.state, pos.pos, pos.side)
   } else { // Triple click
     let cx = wg.state.doc.resolve(pos.pos), block = cx.textblockParent
     if (block) return GardSelection.undirectionalRange(block.start, block.end)
