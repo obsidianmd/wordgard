@@ -1,5 +1,5 @@
 import {Plot} from "wordgard/doc"
-import {tables} from "wordgard/table"
+import {tables, TableMap} from "wordgard/table"
 import {GardState} from "wordgard/state"
 import ist from "ist"
 import {tableSchema as schema, basicBuilders, builder, eq} from "./schema.ts"
@@ -12,7 +12,9 @@ function test(doc: Plot.Doc, expect: Plot.Doc | null) {
   let tr = tables.correction.scan(state)
   if (expect) {
     ist(tr)
-    ist(state.update(tr!).newDoc, expect, eq)
+    let result = state.update(tr!).newDoc
+    ist(result, expect, eq)
+    ist(!TableMap.get(result.plotAt(0)!, 0).data.problems)
   } else {
     ist(!tr)
   }
@@ -45,7 +47,7 @@ describe("tables.correction", () => {
 
   it("can handle entirely covered colliding cells", () =>
     test(doc(table(tr(rowspan(2, td("a"))), tr(td("b")))),
-         doc(table(tr(rowspan(2, td("a"))), tr()))))
+         doc(table(tr(rowspan(2, td("a")), td()), tr(td("b"))))))
 
   // a b c
   // d x c
@@ -65,4 +67,12 @@ describe("tables.correction", () => {
          doc(table(tr(td("a"), rowspan(3, td("b")), td("c")),
                    tr(td("d"), td("e")),
                    tr(td(), td("f"))))))
+
+  it("doesn't get confused by multiple cells sticking out of the table", () =>
+    test(doc(table(tr(rowspan(3, td("a"))),
+                   tr(rowspan(2, colspan(3, td("b")))),
+                   tr(rowspan(3, td("c"))))),
+         doc(table(tr(rowspan(3, td("a")), td(), td(), td(), td()),
+                   tr(rowspan(2, colspan(3, td("b"))), td()),
+                   tr(td("c"))))))
 })
