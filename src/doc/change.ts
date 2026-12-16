@@ -140,22 +140,30 @@ function combineModifications(a: null | readonly Modification[], b: null | reado
   return result.length ? result : null
 }
 
-// Transform sets of modifications across each other. The effect of
-// applying b and then transformMods(a, b) should be the same as the
-// effect of applying a and then b.
-function transformModifications(mods: null | readonly Modification[], over: null | readonly Modification[]) {
+// Transform sets of modifications that start in the same doc across
+// each other, so that applying `a` after `b` has the appropriate
+// effect. `before` indicates whether `a` comes before `b` in the
+// observeable change order.
+function transformModifications(mods: null | readonly Modification[], over: null | readonly Modification[], before: boolean) {
   if (!mods || !over) return mods
   let result: Modification[] = []
   scan: for (let mod of mods) {
     let other = over.find(m => m.type == mod.type), {set} = mod.type
-    if (!other) {
+    if (!other || !before && mod.type.set) {
       result.push(mod)
+    } else if (!before) {
+      // Unless this is a removal of a mark that the other mod
+      // changed, add an updated version that starts from `other.add`.
+      if (mod.add !== Clear || other.add === Clear)
+        result.push(new Modification(mod.type, other.add, mod.add))
     } else if (set) {
       let plus = subtractSet(subtractSet(mod.add, other.add, set), other.rem, set)
       let minus = subtractSet(subtractSet(mod.rem, other.add, set), other.rem, set)
       if (plus.length || minus.length) result.push(new Modification(mod.type, minus, plus))
-    } else if (mod.add !== Clear && other.add === Clear && !compareDeep(mod.add, other.rem)) {
-      result.push(mod)
+    } else if (mod.add !== Clear && other.add === Clear) {
+      // Other removes the mark, this one changes it to another value.
+      // Add an add instead of the change.
+      result.push(new Modification(mod.type, Clear, mod.add))
     }
   }
   return result.length ? result : null
@@ -825,7 +833,7 @@ function transform(setA: ChangeSet, setB: ChangeSet, doc: Plot.Doc, before: bool
     if (a.keep && b.keep) {
       // Move across ranges skipped by both sets.
       let len = Math.min(a.len, b.len)
-      let mods = before ? transformModifications(a.mods, b.mods) : a.mods
+      let mods = transformModifications(a.mods, b.mods, before)
       addSection(sections, data, len, mods ? -2 : -1, mods)
       a.forward(len)
       b.forward(len)

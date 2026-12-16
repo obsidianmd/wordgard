@@ -150,6 +150,17 @@ describe("ChangeSet", () => {
                                     {from: 1, to: 2, remove: Link.of("/y")}])
       ist(ch.apply(d), doc(p(a("/x", "a"))), eq)
     })
+
+    it("lets a later spec replace a mark an earlier one changed", () => {
+      let d = doc(p(a("/y", "a")))
+      ist(ChangeSet.create(d, [{from: 1, to: 2, remove: Link.of("/y")},
+                               {from: 1, to: 2, add: Link.of("/x")}]).apply(d),
+          doc(p(a("/x", "a"))), eq)
+      let e = doc(p("a"))
+      ist(ChangeSet.create(e, [{from: 1, to: 2, add: Link.of("/x")},
+                               {from: 1, to: 2, add: Link.of("/z")}]).apply(e),
+          doc(p(a("/z", "a"))), eq)
+    })
   })
 
   describe("fit", () => {
@@ -544,6 +555,17 @@ describe("ChangeSet", () => {
       ist(docAB, docBA, eq)
     })
 
+    it("adjusts a mark change so that it composes with later changes", () => {
+      let d = doc(p("abc"))
+      let x = ChangeSet.create(d, {from: 1, to: 4, add: Link.of("/x")})
+      let z = ChangeSet.create(d, {from: 1, to: 4, add: Link.of("/z")}).transform(d, x)
+      ist(x.compose(z).apply(d), doc(p(a("/z", "abc"))), eq)
+      let theirs = ChangeSet.create(d, {from: 1, to: 4, add: Emphasis})
+      let mine = ChangeSet.create(d, {from: 1, to: 4, add: Emphasis}).transform(d, theirs)
+      let off = ChangeSet.create(mine.apply(theirs.apply(d)), {from: 1, to: 4, remove: Emphasis})
+      ist(mine.compose(off).apply(theirs.apply(d)), d, eq)
+    })
+
     it("handles overwritten open tokens", () => {
       let d = doc(p("x"), p("y"))
       let ch1 = ChangeSet.create(d, {from: 0, to: 1, insert: toks(open(h1()))})
@@ -628,6 +650,19 @@ describe("ChangeSet", () => {
 
     it("can invert changing a mark", () => {
       testInv(doc(0, preLang("js", pre("null"))), [{add: CodeBlockLanguage.of("c++")}])
+    })
+
+    it("lets a later spec replace a mark an earlier one changed", () => {
+      let d = doc(p(a("/y", "a")))
+      ist(ChangeSet.create(d, [
+        {from: 1, to: 2, remove: Link.of("/y")},
+        {from: 1, to: 2, add: Link.of("/x")}
+      ]).apply(d), doc(p(a("/x", "a"))), eq)
+      let e = doc(p("a"))
+      ist(ChangeSet.create(e, [
+        {from: 1, to: 2, add: Link.of("/x")},
+        {from: 1, to: 2, add: Link.of("/z")}
+      ]).apply(e), doc(p(a("/z", "a"))), eq)
     })
 
     it("can invert sequences of random changes", () => {
