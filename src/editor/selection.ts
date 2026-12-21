@@ -1,5 +1,5 @@
 import {GardSelection} from "wordgard/state"
-import {Pos, Leaf} from "wordgard/doc"
+import {Pos} from "wordgard/doc"
 import {Wordgard} from "./editor"
 import {type CoordPos} from "./tile"
 import {isEquivalentPosition, getSelection, SelectionRange} from "./dom"
@@ -54,7 +54,8 @@ export function rangeForClick(wg: Wordgard, pos: CoordPos, type: number): GardSe
   if (type == 1) { // Single click
     return GardSelection.near(wg.state, pos.pos, pos.side, pos.side)
   } else if (type == 2) { // Double click
-    return wg.state.wordAt(pos.pos, pos.side) || GardSelection.near(wg.state, pos.pos, pos.side)
+    let group = wg.state.groupAt(pos.pos, 0)
+    return group ? GardSelection.undirectionalRange(group.from, group.to) : GardSelection.near(wg.state, pos.pos, pos.side)
   } else { // Triple click
     let cx = wg.state.doc.resolve(pos.pos), block = cx.textblockParent
     if (block) return GardSelection.undirectionalRange(block.start, block.end)
@@ -81,7 +82,7 @@ export function moveVertically(
       let rect = (blockTile.dom as Element).getBoundingClientRect()
       if (forward ? y < rect.top : y > rect.bottom) y = forward ? rect.top : rect.bottom
       while (forward ? rect.bottom >= y : rect.top <= y) {
-        let found = blockTile.posAtCoords(wg.state, x, y)
+        let found = blockTile.posAtCoords(wg.viewState.flushedState, x, y)
         if (!found.vertOutside && found.pos != start.head) return GardSelection.cursor(found.pos, found.side, goalColumn)
         y += forward ? Y_STEP : -Y_STEP
       }
@@ -89,30 +90,31 @@ export function moveVertically(
       scan = forward ? block.after - 1 : block.before + 1
     }
 
-    let nextCursor = GardSelection.cursor(scan).nextNormalCursor(wg.state, forward)
-    if (!nextCursor) return null
-    let nextNode = findTargetVertically(wg, scan, forward, x, selectNode)
-    if (!nextNode || ((forward ? nextCursor.head <= nextNode.before : nextCursor.head >= nextNode.after) &&
-                      wg.state.doc.resolve(nextCursor.head).depth < nextNode.depth)) {
-      let coords = wg.coordsAtPos(nextCursor.head, nextCursor.headSide)
-      if (forward ? coords.bottom >= startY : coords.top <= startY)
-        return GardSelection.cursor(nextCursor.head, nextCursor.headSide, goalColumn)
-      if (!nextNode) return null
-    }
-    if (nextNode instanceof Pos.Plot) {
-      scan = forward ? nextNode.start : nextNode.end
+    let nextTarget = findTargetVertically(wg, scan, forward, x, goalColumn, selectNode)
+    if (nextTarget == null) return null
+    if (typeof nextTarget == "number") {
+      scan = nextTarget
     } else {
-      let coords = wg.coordsForElement(nextNode.before)!
-      if (forward ? coords.bottom > y : coords.top < y)
-        return GardSelection.node(nextNode.before, nextNode.node as Leaf, goalColumn)
-      scan = forward ? nextNode.after : nextNode.before
+      let coords = nextTarget instanceof GardSelection.Node ? wg.coordsForElement(nextTarget.from) : wg.coordsAtPos(nextTarget.head)
+      if (coords && (forward ? coords.top >= startY : coords.bottom <= startY)) return nextTarget
+      scan = nextTarget.to
     }
   }
 }
 
-function findTargetVertically(wg: Wordgard, from: number, forward: boolean, x: number, allowNode: boolean) {
+// Scan through block structure vertically to find the next textblock,
+// selectable block atom, or block cursor forthe given x position.
+// Returns a plain number (the block's start or end) for a textblock,
+// a selection otherwise.
+function findTargetVertically(
+  wg: Wordgard, from: number, forward: boolean,
+  x: number, goal: number, allowNode: boolean
+): GardSelection | number | null {
   let {parent, index, pos} = wg.state.doc.resolve(from), entering = false
+  let nextNormal = GardSelection.cursor(from).nextNormalCursor(wg.state, forward)
   for (;;) {
+    if (nextNormal && nextNormal.head == pos)
+      return GardSelection.cursor(nextNormal.head, nextNormal.headSide, goal)
     if ((forward ? index == parent.content.length : !index) ||
         parent.type.orientation == "row" && !entering) {
       if (!parent.parent) return null
@@ -125,7 +127,7 @@ function findTargetVertically(wg: Wordgard, from: number, forward: boolean, x: n
       let nextPos = pos - (forward ? 0 : next.length)
       if (next.isLeaf || wg.state.isAtom(next.type)) {
         if (allowNode && next.type.isSelectable && wg.state.isAtom(next.type))
-          return Pos.Node.create(parent, next, nextPos, index - (forward ? 0 : 1))
+          return GardSelection.Node.create(nextPos, next, goal)
         index += forward ? 1 : -1
         pos += (forward ? 1 : -1) * next.length
         continue
@@ -151,7 +153,7 @@ function findTargetVertically(wg: Wordgard, from: number, forward: boolean, x: n
         pos = closestPos
         entering = true
       } else if (next.isTextblock) {
-        return node
+        return forward ? node.start : node.end
       } else {
         parent = node
         index = forward ? 0 : next.content.length

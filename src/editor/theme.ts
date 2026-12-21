@@ -47,6 +47,10 @@ export const baseStyles = buildTheme("." + styleID, {
 
     "& > wg-scroller > wg-cursor-layer wg-cursor": {
       display: "block"
+    },
+
+    "& > wg-scroller > wg-content": {
+      caretColor: "transparent"
     }
   },
 
@@ -77,8 +81,7 @@ export const baseStyles = buildTheme("." + styleID, {
     wordBreak: "break-word", // For Safari, which doesn't support overflow-wrap: anywhere
     boxSizing: "border-box",
     padding: "4px 12px",
-    outline: "none",
-    caretColor: "transparent",
+    outline: "none"
   },
 
   "wg-cursor-layer": {

@@ -1,5 +1,5 @@
 import {Schema, Plot, Node, Pos, parse, SchemaError, ValidationError} from "wordgard/doc"
-import {SelectionType, GardSelection, wordAt, cursorAtStart} from "./selection"
+import {SelectionType, GardSelection, groupAt, cursorAtStart} from "./selection"
 import {Transaction, resolveTransaction, asArray} from "./transaction"
 import {TextblockMap} from "./textblock"
 import {readHTML} from "./html"
@@ -266,10 +266,24 @@ export class GardState {
   /// an atomic shape).
   isAtom(type: Node.Type) { return this.config.isAtom(type) }
 
-  /// Return the extent of the word around the given position, as a
-  /// text selection, or null if there is no word there.
-  wordAt(pos: number, bias: -1 | 1 = 1) {
-    return wordAt(this, pos, bias)
+  /// Return the extent of the word around the given position and side
+  /// or null if there is no word there.
+  wordAt(pos: number, bias: -1 | 0 | 1): {from: number, to: number} | null {
+    let group = this.groupAt(pos, bias)
+    return group && group.type == "word" ? group : null
+  }
+
+  /// Return the character group around the given position, if any. A
+  /// group can be a word, a sequence of whitespace, or a group of
+  /// non-word non-whitespace characters.
+  ///
+  /// When `bias` is non-zero, only match groups that include text at
+  /// the given side of the position. When it is zero, prefer words on
+  /// either side of the position, if the position is a group
+  /// boundary.
+  groupAt(pos: number, bias: -1 | 0 | 1 = 0) {
+    let block = this.doc.resolve(pos).textblockParent
+    return block && groupAt(this.textblockMap(block), pos, bias)
   }
 
   /// The {@link GardState.parseRule configured} parse rules for the

@@ -115,10 +115,11 @@ export class Pos {
   /// `across` is given, the marks that would apply to content
   /// replacing the range between that `this` and `across`.
   marks(across?: Pos) {
-    if (this.inText && (!across || across.pos == this.pos)) return this.parent.content[this.index].tag.marks
+    if (across && across.pos == this.pos) across = undefined
+    if (this.inText && !across) return this.parent.content[this.index].tag.marks
     let [from, to] = !across ? [this, this] : across.pos > this.pos ? [this, across] : [across, this]
     if (!from.parent.node.inlineContent || !to.parent.node.inlineContent) return Mark.none
-    let before = from.nodeBefore, after = to.nodeAfter
+    let before = across ? from.nodeAfter : from.nodeBefore, after = to.nodeAfter
     let [main, sec]: [Mark.Set, Mark.Set] =
       before ? [before.tag.marks, after ? after.tag.marks : none] : [after ? after.tag.marks : none, none]
     return main.filter(p => p.spanning && (p.type.inclusive || p.isInSet(sec)))

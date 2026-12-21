@@ -62,8 +62,8 @@ export function addSection(sections: number[], len: number, ins: number) {
 // separately from surrounding changes.
 export function separateChange(changes: Changes, fromB: number, toB: number) {
   let result: number[] = []
-  let lenI = 0, dLen = 0
-  for (let posB = 0, done = false, i = 0; i < changes.length;) {
+  let lenI = -1, dLen = 0
+  for (let posB = 0, i = 0; i < changes.length;) {
     let len = changes[i++], ins = changes[i++], endB = posB + (ins < 0 ? len : ins)
     if (fromB >= endB || toB <= posB) {
       result.push(len, ins)
@@ -73,16 +73,16 @@ export function separateChange(changes: Changes, fromB: number, toB: number) {
         dLen = len - ins
       }
       if (posB < fromB) result.push(fromB - posB, ins)
-      if (!done) {
+      if (lenI < 0) {
         lenI = result.length
         result.push(0, toB - fromB)
-        done = true
       }
       if (endB > toB) result.push(endB - toB, ins)
     }
     posB = endB
   }
-  result[lenI] = (toB - fromB) + dLen
+  if (lenI < 0) result.push(0, toB - fromB)
+  else result[lenI] = (toB - fromB) + dLen
   return result
 }
 

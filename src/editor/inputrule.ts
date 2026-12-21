@@ -84,7 +84,7 @@ export class InputRule {
         let outer = from.parent.parent
         if (!outer || !state.schema.canContain(outer.type, block.type)) return null
         return {
-          changes: [{from: from.pos - 1, to: to.pos, insert: [block]}],
+          changes: [{from: from.pos - 1, to: to.pos, insert: [state.schema.withMarksFrom(from.parent.tag, block)]}],
           annotations: history.isolate.of(true)
         }
       },
@@ -157,10 +157,13 @@ function ensureAnchor(regexp: RegExp) {
 }
 
 function applyString(text: string) {
-  return (state: GardState, match: InputRule.MatchArray) => ({
-    changes: {from: match[0].from.pos, to: match[0].to.pos, insert: text ? [Leaf.text(text)] : undefined},
-    annotations: history.isolate.of(true)
-  })
+  return (state: GardState, match: InputRule.MatchArray) => {
+    let {from, to} = match[0]
+    return {
+      changes: {from: from.pos, to: to.pos, insert: text ? [Leaf.text(text, from.marks(to))] : undefined},
+      annotations: history.isolate.of(true)
+    }
+  }
 }
 
 function getGroupIndices(match: RegExpMatchArray): ([number, number] | undefined)[] {

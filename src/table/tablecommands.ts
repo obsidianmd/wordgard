@@ -9,9 +9,9 @@ import {CellSelection} from "./cellselection"
 export function tableContext(state: GardState, pos?: number) {
   let table: Pos.Plot | undefined, cells: number[] | undefined
   if (pos != null || !(state.selection instanceof CellSelection)) {
-    let ref = pos != null ? state.doc.resolve(pos) : state.sel.head
+    let [ref, other] = pos == null ? [state.sel.head, state.selection.anchor] : [state.doc.resolve(pos), pos]
     let cellPos = ref.matchingParent(node => state.schema.matchNode(node.type, Node.Group.TableCell))
-    if (cellPos && cellPos.parent?.parent) {
+    if (cellPos && cellPos.parent?.parent && other >= cellPos.start && other <= cellPos.end) {
       table = cellPos.parent.parent
       cells = [cellPos.before]
     }
@@ -103,7 +103,7 @@ export const deleteColumn: Command.Pure = ({state}) => {
     return {
       changes: {from: map.tablePos, to: map.tablePos + map.table.length, fit: []},
       selection: cx => GardSelection.near(cx, map.tablePos, 1, -1),
-      userevent: "delete.table"
+      userEvent: "delete.table"
     }
   }
 
@@ -111,7 +111,7 @@ export const deleteColumn: Command.Pure = ({state}) => {
   for (let row = 0; row < map.height; row++) {
     for (let col = rect.startCol; col < rect.endCol;) {
       let cell = map.cellAt(col, row)
-      if (cell == null) continue
+      if (cell == null) { col++; continue }
       let node = map.getCell(cell), span = node.mark(ColSpan) ?? 1
       if (col == rect.startCol && col > 0 && map.cellAt(col - 1, row) == cell) {
         // Part of a col-spanning cell starting before this col
