@@ -14,8 +14,7 @@ export const tableCorrection = Correction.onContent(Table, pos => {
   let {schema} = pos.doc
   // Track which rows we must add cells to, so that we can adjust that
   // when fixing collisions.
-  let mustAdd: number[] = [], changes: ChangeSet.Change[] = []
-  for (let i = 0; i < map.height; i++) mustAdd.push(0)
+  let changes: ChangeSet.Change[] = []
   for (let i = 0; i < map.data.problems.length; i++) {
     let prob = map.data.problems[i]
     if (prob.type == "collision") {
@@ -27,8 +26,10 @@ export const tableCorrection = Correction.onContent(Table, pos => {
       let colSpan = ColSpan.isInSet(cell.marks), rowSpan = RowSpan.isInSet(cell.marks)
       if (colSpan) changes.push({from: pos, remove: colSpan})
       if (rowSpan) changes.push({from: pos, remove: rowSpan})
-      for (let row = rect.startRow, endRow = row + (rowSpan ? rowSpan.value : 1), first = true; row < endRow; row++) {
-        for (let col = rect.startCol, endCol = col + (colSpan ? colSpan.value : 1); col < endCol; col++) {
+      let endRow = Math.min(map.height, rect.startRow + (rowSpan ? rowSpan.value : 1))
+      let endCol = Math.min(map.width, rect.startCol + (colSpan ? colSpan.value : 1))
+      for (let row = rect.startRow, first = true; row < endRow; row++) {
+        for (let col = rect.startCol; col < endCol; col++) {
           if (first) {
             first = false
           } else if (map.cellAt(col, row) == pos) {
@@ -39,34 +40,16 @@ export const tableCorrection = Correction.onContent(Table, pos => {
         }
       }
     } else if (prob.type == "missing") {
-      mustAdd[prob.row] += prob.n
+      let row = map.table.content[prob.row] as Plot
+      changes.push({
+        from: map.cellInsertionPos(prob.col, prob.row),
+        insert: [schema.createAndFill(schema.defaultContentPlot(row.type)!)]
+      })
     } else if (prob.type == "overlong_rowspan") {
       let cell = map.getCell(prob.pos + map.start), cur = RowSpan.isInSet(cell.marks)!, newVal = cur.value - prob.n
       let from = pos.start + prob.pos
       changes.push(newVal == 1 ? {from, remove: cur} : {from, add: RowSpan.of(newVal)})
     }
-  }
-  let first, last
-  for (let i = 0; i < mustAdd.length; i++) if (mustAdd[i]) {
-    if (first == null) first = i
-    last = i
-  }
-  // Add the necessary cells, using a heuristic for whether to add the
-  // cells at the start or end of the rows (if it looks like a 'bite'
-  // was taken out of the table, add cells at the start of the row
-  // after the bite. Otherwise add them at the end).
-  for (let i = 0, curPos = pos.start; i < map.height; i++) {
-    let row = pos.content[i] as Plot, end = curPos + row.length
-    let add = mustAdd[i]
-    if (add > 0) {
-      let cell = schema.defaultContentPlot(row.tag.type)!
-      let nodes = []
-      for (let j = 0; j < add; j++)
-        nodes.push(schema.createAndFill(cell))
-      let side = (i == 0 || first == i - 1) && last == i ? curPos + 1 : end - 1
-      changes.push({from: side, insert: nodes})
-    }
-    curPos = end
   }
 
   return changes

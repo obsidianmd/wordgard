@@ -150,6 +150,17 @@ describe("ChangeSet", () => {
                                     {from: 1, to: 2, remove: Link.of("/y")}])
       ist(ch.apply(d), doc(p(a("/x", "a"))), eq)
     })
+
+    it("lets a later spec replace a mark an earlier one changed", () => {
+      let d = doc(p(a("/y", "a")))
+      ist(ChangeSet.create(d, [{from: 1, to: 2, remove: Link.of("/y")},
+                               {from: 1, to: 2, add: Link.of("/x")}]).apply(d),
+          doc(p(a("/x", "a"))), eq)
+      let e = doc(p("a"))
+      ist(ChangeSet.create(e, [{from: 1, to: 2, add: Link.of("/x")},
+                               {from: 1, to: 2, add: Link.of("/z")}]).apply(e),
+          doc(p(a("/z", "a"))), eq)
+    })
   })
 
   describe("fit", () => {
@@ -323,6 +334,18 @@ describe("ChangeSet", () => {
       let d = doc(blockquote(p("a"), p("b")))
       let ch = ChangeSet.create(d, {from: 4, fit: [p("c"), Plot.End, Plot.End, Plot.End]})
       ist(ch.apply(d), doc(blockquote(p("a"), p("c"), p("b"))), eq)
+    })
+
+    it("doesn't allow excess close tokens to break up an isolating node", () => {
+      let d = tdoc(table(tr(tdB(p("a")), tdB(p("b")))))
+      let ch = ChangeSet.create(d, {from: 5, fit: doc(ul(li(p("x"))), p("y")).slice(3, 9)})
+      ist(ch.apply(d), tdoc(table(tr(tdB(p("ax"), p("y")), tdB(p("b"))))), eq)
+    })
+
+    it("doesn't excess close tokens to break up an isolating node when they match it", () => {
+      let d = tdoc(table(tr(tdB(p("a")), tdB(p("b")))))
+      let ch = ChangeSet.create(d, {from: 5, fit: d.slice(4, 10)})
+      ist(ch.apply(d), tdoc(table(tr(tdB(p("aa")), tdB(p("b")), tdB(p("b"))))), eq)
     })
   })
 
@@ -532,6 +555,17 @@ describe("ChangeSet", () => {
       ist(docAB, docBA, eq)
     })
 
+    it("adjusts a mark change so that it composes with later changes", () => {
+      let d = doc(p("abc"))
+      let x = ChangeSet.create(d, {from: 1, to: 4, add: Link.of("/x")})
+      let z = ChangeSet.create(d, {from: 1, to: 4, add: Link.of("/z")}).transform(d, x)
+      ist(x.compose(z).apply(d), doc(p(a("/z", "abc"))), eq)
+      let theirs = ChangeSet.create(d, {from: 1, to: 4, add: Emphasis})
+      let mine = ChangeSet.create(d, {from: 1, to: 4, add: Emphasis}).transform(d, theirs)
+      let off = ChangeSet.create(mine.apply(theirs.apply(d)), {from: 1, to: 4, remove: Emphasis})
+      ist(mine.compose(off).apply(theirs.apply(d)), d, eq)
+    })
+
     it("handles overwritten open tokens", () => {
       let d = doc(p("x"), p("y"))
       let ch1 = ChangeSet.create(d, {from: 0, to: 1, insert: toks(open(h1()))})
@@ -616,6 +650,19 @@ describe("ChangeSet", () => {
 
     it("can invert changing a mark", () => {
       testInv(doc(0, preLang("js", pre("null"))), [{add: CodeBlockLanguage.of("c++")}])
+    })
+
+    it("lets a later spec replace a mark an earlier one changed", () => {
+      let d = doc(p(a("/y", "a")))
+      ist(ChangeSet.create(d, [
+        {from: 1, to: 2, remove: Link.of("/y")},
+        {from: 1, to: 2, add: Link.of("/x")}
+      ]).apply(d), doc(p(a("/x", "a"))), eq)
+      let e = doc(p("a"))
+      ist(ChangeSet.create(e, [
+        {from: 1, to: 2, add: Link.of("/x")},
+        {from: 1, to: 2, add: Link.of("/z")}
+      ]).apply(e), doc(p(a("/z", "a"))), eq)
     })
 
     it("can invert sequences of random changes", () => {

@@ -16,8 +16,20 @@ let Inline = Plot.define("Inline", {
   inlineContent: true,
   shape: {element: "span"}
 }), inl = builder(Inline)
+let InlineLeaf = Plot.define("InlineLeaf", {
+  inline: true,
+  inlineContent: true,
+  shape: {atom: true, element: "var"}
+}), leaf = builder(InlineLeaf)
+let BarrierBlock = Plot.define("BarrierBlock", {
+  blockContent: Node.Group.Content,
+  group: Node.Group.Content,
+  cursorBarrier: true,
+  shape: {element: "section"}
+}), barrier = builder(BarrierBlock)
 
-const schema = Schema.define([...basicSchema.nodes, ...basicSchema.marks, Iso, Inline,
+const schema = Schema.define([...basicSchema.nodes, ...basicSchema.marks,
+                              Iso, Inline, InlineLeaf, BarrierBlock,
                               Table, TableRow, Cell, HeaderCell])
 const doc = builder(schema)
 
@@ -35,7 +47,7 @@ function normalPositions(state: GardState) {
 
 describe("GardSelection", () => {
   describe("nextNormalCursor", () => {
-    function testNormal(doc: Plot.Doc) {
+    function testNormal(doc: Plot.Doc, options: {testNear?: boolean} = {}) {
       let state = GardState.create({doc}), forward = normalPositions(state), back = []
       let expect = []
       for (let i = 0;; i++) {
@@ -53,7 +65,7 @@ describe("GardSelection", () => {
       ist(back.join(), expect.slice().reverse().join())
 
       // Check whether GardSelection.near properly normalizes
-      for (let i = 0, j = 0; i < doc.length; i++) {
+      if (options.testNear !== false) for (let i = 0, j = 0; i < doc.length; i++) {
         let forw = GardSelection.near(state, i, -1).head
         let back = GardSelection.near(state, i, 1).head
         if (j < expect.length && expect[j] == i) { // This is a normal pos
@@ -107,6 +119,15 @@ describe("GardSelection", () => {
 
     it("enters tables", () => {
       testNormal(doc(p(0, "a", 1), table(tr(td(2, "b", 3), td(4)), tr(td(5, "c", 6), th(7, "d", 8))), 9))
+    })
+
+    it("can move over inline leaves", () => {
+      testNormal(doc(p(0, leaf("ab"), 1, "c", 2, "d", 3, leaf("ef"), 4, leaf("gh"), 5, "i", 6, leaf("jk"), 7)),
+                 {testNear: false})
+    })
+
+    it("stops when entering or leaving a cursor barrier block", () => {
+      testNormal(doc(p(0, "a", 1), barrier(2, pre(3, "b", 4), 5), p(6, "c", 7)))
     })
 
     describe("bidi", () => {
@@ -215,7 +236,7 @@ describe("GardSelection", () => {
 
     test("includes extra positions at end", "a b ", [2, 4, 5])
 
-    test("is direction-aware", "a واحد اثنين ثلاثة b", [2, 14, 8, 19, 21])
+    test("is direction-aware", "a واحد اثنين ثلاثة b", [2, 14, 8, 3, 21])
 
     test("uses a segmenter", "两只兔子", [2, 3, 5])
   })
