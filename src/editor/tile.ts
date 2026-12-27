@@ -4,7 +4,7 @@ import {findClusterBreak} from "@marijn/find-cluster-break"
 import {Widget, DecoElt, Decoration, DecoIterator, findChangedRanges, WrapperSource,
         renderWrapper, renderMarkWrapper, DecoSet, getDecoSet} from "./decoration"
 import {eqArray} from "./util"
-import {textRange, singleRect, DOMNode, rmDOM, isElt, isText} from "./dom"
+import {textRange, singleRect, DOMNode, rmDOM, isElt, clientRectsFor} from "./dom"
 import {separateChange, Changes, isEmpty} from "./changes"
 import {type CompositionInfo} from "./input"
 import {type Wordgard} from "./editor"
@@ -238,11 +238,8 @@ export class CompositeTile extends Tile {
     let result = rowScan<Tile>(x, y, add => {
       for (let child of this.children) {
         if (child instanceof WidgetTile && !child.widget.type.inFlow) continue
-        let rects, {dom} = child
-        if (isElt(dom)) rects = dom.getClientRects()
-        else if (isText(dom)) rects = textRange(dom, 0, dom.nodeValue!.length).getClientRects()
-        else continue
-        for (let i = 0; i < rects.length; i++) if (add(rects[i], child)) return
+        let rects = clientRectsFor(child.dom)
+        if (rects) for (let i = 0; i < rects.length; i++) if (add(rects[i], child)) return
       }
     })
     if (!result) return null

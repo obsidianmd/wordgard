@@ -662,6 +662,7 @@ export function groupAt(
     let base = pos - before[0].length
     let segments = new (Intl as any).Segmenter(undefined, {granularity: "word"}).segment(before[0] + after[0])
     for (let seg of segments) if (seg.isWordLike) {
+
       let from = seg.index + base, to = from + seg.segment.length
       if (to >= pos && from <= pos && (!bias || (bias < 0 ? from < pos : to > pos)))
         return {from, to, type: "word"}

@@ -348,3 +348,18 @@ export function atElementStart(doc: HTMLElement, selection: SelectionRange) {
     }
   }
 }
+
+export function clientRectsFor(node: DOMNode): ArrayLike<DOMRect> | null {
+  if (isElt(node)) {
+    let rects = node.getClientRects()
+    if (rects.length || getComputedStyle(node).display != "contents") return rects
+    let result: DOMRect[] = []
+    for (let child = node.firstChild; child; child = child.nextSibling) {
+      let inner = clientRectsFor(child)
+      if (inner) for (let i = 0; i < inner.length; i++) result.push(inner[i])
+    }
+    return result
+  }
+  if (isText(node)) return textRange(node, 0, node.nodeValue!.length).getClientRects()
+  return null
+}
