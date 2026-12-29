@@ -290,7 +290,7 @@ export class Wordgard {
   private updatePlugins(update: Wordgard.Update) {
     let specs = update.state.facet(editorPlugin)
     let configChange = specs != update.startState.facet(editorPlugin)
-    let newPlugins: PluginInstance[] | undefined
+    let newPlugins: PluginInstance[] | undefined, oldPlugins = this.plugins
     if (configChange) {
       newPlugins = []
       for (let spec of [cursorPlugin, ...specs]) {
@@ -311,7 +311,9 @@ export class Wordgard {
       for (let p of this.plugins) p.mustUpdate = update
     }
     for (let plugin of this.plugins) plugin.update(this)
-    if (newPlugins && this.connected) for (let plugin of newPlugins) plugin.connect(this)
+    if (newPlugins && this.connected) for (let plugin of newPlugins) {
+      if (!oldPlugins.includes(plugin)) plugin.connect(this)
+    }
 
     if (update.state.facet(eventHandler) != update.startState.facet(eventHandler))
       this.inputState.ensureHandlers(update.state)
