@@ -313,6 +313,10 @@ describe("deleteSelection", () => {
   it("can join two lists", () => {
     test(doc(ul(li(p("a"))), 0, p("-"), 1, ul(li(p("b")))), deleteSelection, doc(ul(li(p("a")), li(p("b")))))
   })
+
+  it("includes the block with the selection end when that is of lower depth", () => {
+    test(doc(blockquote(p(0, "a")), p("b", 1), p("c")), deleteSelection, doc(p(0, "c")))
+  })
 })
 
 describe("joinBackward", () => {
