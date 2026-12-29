@@ -475,7 +475,7 @@ export function doPaste(
   event: ClipboardEvent | null,
   plain: boolean
 ) {
-  let {from, to} = targetRange || wg.state.selection
+  let {from} = targetRange || wg.state.selection
   let slice = readClipboard(wg.state, html, text, wg.state.doc.resolve(from), plain)
   if (!targetRange) {
     if (!event) {
@@ -488,7 +488,8 @@ export function doPaste(
   }
   if (slice) {
     wg.dispatch({
-      changes: {from, to, fit: slice},
+      changes: targetRange ? {from: targetRange.from, to: targetRange.to, fit: slice}
+        : wg.state.selection.replaceWith(slice),
       selection: targetRange ? undefined : (cx, changes) => {
         let end = -1
         changes.iterChangedRanges((fromA, toA, fromB, toB) => { if (end < 0) end = toB })
