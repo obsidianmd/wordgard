@@ -317,6 +317,10 @@ describe("deleteSelection", () => {
   it("includes the block with the selection end when that is of lower depth", () => {
     test(doc(blockquote(p(0, "a")), p("b", 1), p("c")), deleteSelection, doc(p(0, "c")))
   })
+
+  it("doesn't add extra children for structure added by fitted sync", () => {
+    test(doc(p("a", 0, "b"), ul(li(p("c", 1, "d"), ul(li(p("ef")))))), deleteSelection, doc(p("ad"), ul(li(ul(li(p("ef")))))))
+  })
 })
 
 describe("joinBackward", () => {

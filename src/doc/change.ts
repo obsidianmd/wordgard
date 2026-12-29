@@ -1126,6 +1126,7 @@ class ChangeFitter implements Pos.Walker, SliceWalker {
       }
     }
     for (let i = depth; i < sync.length; i++) {
+      this.top.flags &= ~FitFlag.NeedsChild
       let tag = sync[i]
       this.stack.push(new FitLevel(tag.type))
       this.patch(0, tag)
