@@ -367,7 +367,7 @@ export const Link = Mark.Type.define<string>("Link", {
     element: "a",
     preferTarget: "a[href]",
     attributes: href => ({href}),
-    readElement: dom => dom.getAttribute("href")!
+    readElement: dom => dom.getAttribute("href") || parse.Reject
   },
 })
 
