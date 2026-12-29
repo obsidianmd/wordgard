@@ -421,7 +421,7 @@ export function resolveTransactionInner(state: GardState, after: ChangeSet | nul
   if (after && !sequential) {
     if (selection) {
       let {a, b} = ChangeSet.transform(state.doc, after, changes)
-      selection = selection.map(a, selCx(state.config, doc, changes))
+      selection = selection.map(a, selCx(state.config, doc, a))
       changes = b
     } else {
       changes = changes.transform(state.doc, after)

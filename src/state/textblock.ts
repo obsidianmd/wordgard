@@ -40,6 +40,9 @@ export class TextblockMap {
     private sections: number[]
   ) {}
 
+  /// The end position of the textblock.
+  get end() { return this.start + this.node.contentLength }
+
   /// The text order of the text in this block. Will generally be a
   /// single span, but if the block mixes left-to-right and
   /// right-to-left text, this describes the individual sections,
@@ -102,8 +105,8 @@ export class TextblockMap {
         off -= len
         idx += len
       } else if (flag == Section.Atom) {
-        off = Math.max(0, off - len)
-        if (off < 0) return idx
+        if (off < len) return idx
+        off -= len
         idx++
       } else {
         if (off > 0) off--
@@ -132,7 +135,7 @@ export class TextblockMap {
   }
 
   /// @internal
-  moveVisually(start: number, side: number, forward: boolean, skipped?: string[]): {pos: number, side: -1 | 1} | null {
+  moveVisually(start: number, side: number, forward: boolean): {pos: number, side: -1 | 1} | null {
     // This implementation moves strictly visually, without concern
     // for a traversal visiting every logical position in the string.
     // It will still do so for simple input, but situations like
@@ -146,8 +149,6 @@ export class TextblockMap {
     // position, even if there's a span not in the dominant direction
     // next to them (and thus the first/last character is not actually
     // visually at the start or end of line).
-    //
-    // Accumulates character skipped over in `skipped[0]`, when given.
     if (!this.text.length) return null
     let startIndex = this.toIndex(start), {order, ltr} = this, spanI: number | null
     if (startIndex == 0 && side < 0) { // Start of line.
@@ -171,10 +172,9 @@ export class TextblockMap {
     let nextIndex = findClusterBreak(this.text, startIndex, span.forward(forward, ltr))
     if (nextIndex == startIndex) return null
     if (nextIndex < span.from || nextIndex > span.to) nextIndex = spanEnd
-    if (skipped) skipped[0] = this.text.slice(Math.min(startIndex, nextIndex), Math.max(startIndex, nextIndex))
 
-    let nextSpan = spanI == (forward ? order.length - 1 : 0) ? null : order[spanI + (forward ? 1 : -1)]
     if (nextIndex == spanEnd) {
+      let nextSpan = spanI == (forward ? order.length - 1 : 0) ? null : order[spanI + (forward ? 1 : -1)]
       // End of line
       if (!nextSpan) return forward ? {pos: this.start + this.node.contentLength, side: 1}
         : {pos: this.start, side: -1}
@@ -183,35 +183,6 @@ export class TextblockMap {
 	        side: nextSpan.forward(forward, this.ltr) ? 1 : -1}
     }
     return {pos: this.fromIndex(nextIndex), side: nextIndex != spanEnd ? 1 : span.forward(forward, ltr) ? -1 : 1}
-  }
-
-  /// @internal
-  skipWord(start: number, side: number, forward: boolean, visually: boolean): {pos: number, side: -1 | 1} | null {
-    let word = "", skipped = [""], cur: {pos: number, side: -1 | 1} | null = null
-    let history = new Map<number, {pos: number, side: -1 | 1}>()
-    for (;;) {
-      let next, char, from = cur ? cur.pos : start
-      if (visually) {
-        next = this.moveVisually(from, cur ? cur.side : side, forward, skipped)
-        char = skipped[0]
-      } else {
-        next = this.moveLogically(from, forward)
-        char = next ? this.text.slice(Math.min(next.pos, from), Math.max(next.pos, from)) : ""
-      }
-      if (!next) break
-      if (/\p{L}|\p{N}/u.test(char)) {
-        if (forward) word += char
-        else word = skipped[0] + word
-        history.set(word.length, next)
-      } else if (word) {
-        break
-      }
-      cur = next
-    }
-    if (!word) return null
-    if (!(Intl as any).Segmenter) return cur // FIXME see when TS gets decls for this
-    let segments = [...new (Intl as any).Segmenter(undefined, {granularity: "word"}).segment(word)]
-    return history.get(segments[forward ? 0 : segments.length - 1].segment.length) || cur
   }
 
   /// @internal

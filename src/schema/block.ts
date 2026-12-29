@@ -321,18 +321,18 @@ export namespace horizontalRule {
   /// Input rule that will create a horizontal rule if you type three
   /// dashes into an empty textblock.
   export const createOnDashes = InputRule.define({
-    expr: /^---$/,
+    expr: /^(--|—)-$/,
     lookahead: /^$/,
     apply: (state, m) => {
       let changes = ChangeSet.create(state.doc, {
-        from: m[0].from.pos, to: m[0].to.pos,
+        from: m[0].from.pos - 1, to: m[0].to.pos + 1,
         fit: [HorizontalRule]
       })
       let hr = changes.findInserted(t => t == HorizontalRule)
       if (hr == null) return null
       return {
         changes,
-        selection: cx => GardSelection.near(cx, hr + 1, -1),
+        selection: cx => GardSelection.node(hr, HorizontalRule),
         annotations: history.isolate.of(true),
         userEvent: "insert.horizontalrule"
       }

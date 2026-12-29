@@ -85,7 +85,7 @@ export class Elt<T = string> {
   }
 
   /// @internal
-  outerDOM(doc = document) {
+  outerDOM(doc = document): Element {
     let {tagName: name, attrs} = this
     let dom = /^svg:/.test(name) ? doc.createElementNS("http://www.w3.org/2000/svg", name.slice(4))
       : /^math:/.test(name) ? doc.createElementNS("http://www.w3.org/1998/Math/MathML", name.slice(5))
@@ -258,7 +258,8 @@ function toDOM(elt: Elt | string, doc?: Document): Element | Text {
     return doc.createTextNode(elt)
   } else {
     let dom = elt.outerDOM(doc)
-    for (let ch of elt.children) if (ch !== 0) dom.appendChild(toDOM(ch as any, doc))
+    let target = elt.tagName == "template" ? (dom as HTMLTemplateElement).content : dom
+    for (let ch of elt.children) if (ch !== 0) target.appendChild(toDOM(ch as any, doc))
     return dom
   }
 }

@@ -84,6 +84,13 @@ describe("Table paste", () => {
               tr(td("d"), td("x"), td()),
               tr(td("f"), td("x", 1), td("h"))))))
 
+  it("keeps the content of cells cut down vertically", () => test(
+    doc(table(tr(colspan(2, td("a")), td(0, "b")),
+              tr(td("c"), td(1, "d"), td("e")))),
+    [Leaf.text("x")],
+    doc(table(tr(td("a"), td(0, "x"), td("x")),
+              tr(td("c"), td("x"), td("x", 1))))))
+
   it("can split merged cells on vertical selection borders", () => test(
     doc(table(tr(td("a"), rowspan(3, td("b")), td("c")),
               tr(td(0, "d"), td("e", 1)),
@@ -92,6 +99,24 @@ describe("Table paste", () => {
     doc(table(tr(td("a"), td("b"), td("c")),
               tr(td(0, "x"), td("x"), td("x", 1)),
               tr(td("f"), td(), td("h"))))))
+
+  it("can cut the bottom-right corner out of a merged cell", () => test(
+    doc(table(tr(rowspan(2, colspan(2, td("a"))), td("b")),
+              tr(td(0, "c")),
+              tr(td("d"), td("e", 1), td("f")))),
+    [Leaf.text("x")],
+    doc(table(tr(rowspan(2, td("a")), td(), td("b")),
+              tr(td(0, "x"), td("x")),
+              tr(td("d"), td("x"), td("x", 1))))))
+
+  it("can cut the top-left corner out of a merged cell", () => test(
+    doc(table(tr(td("a"), td(0, "b"), td("c")),
+              tr(td("d", 1), rowspan(2, colspan(2, td("e")))),
+              tr(td("f")))),
+    [Leaf.text("x")],
+    doc(table(tr(td("x", 0), td("x"), td("c")),
+              tr(td("x"), td("x", 1), rowspan(2, td())),
+              tr(td("f"), td())))))
 
   it("can split cells on the selection border", () => test(
     // a b c d    a b c d

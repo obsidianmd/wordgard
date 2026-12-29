@@ -2,6 +2,7 @@ import {Plot, Node, Leaf, ChangeSet, Mark, Pos, ValidationError, Slice, Token} f
 import {findClusterBreak} from "@marijn/find-cluster-break"
 import {TextblockMap} from "./textblock"
 import type {GardState} from "./state"
+import {BidiSpan} from "./bidi"
 
 import wgNode = Node
 
@@ -132,7 +133,7 @@ export abstract class GardSelection {
   /// direction in which to scan first. If there's no normal position
   /// in that direction, the other side will also be tried.
   static near(cx: GardSelection.Context, pos: number, side: -1 | 1 = 1, bias: -1 | 1 = 1) {
-    let norm = findNormalAt(cx, pos, bias ?? side, side)
+    let norm = findNormalAt(cx, pos, bias, side)
     return GardSelection.cursor(norm.pos, norm.side)
   }
 
@@ -560,59 +561,107 @@ function findNormalAt(cx: GardSelection.Context, pos: number, bias: -1 | 1, defa
 
 function skipWord(cx: GardSelection.Context, start: number, side: -1 | 1, forward: boolean) {
   let last: {pos: number, side: -1 | 1} | null = null
+  let block: TextblockMap | null = null
   for (let pos = start, visually = cx.config.visualCursorMotion;;) {
-    let block = cx.doc.resolve(pos).textblockParent
+    if (pos < 0 || pos > cx.doc.length) return last
+    if (block && (pos < block.start || pos > block.end)) {
+      block = null
+      side = forward ? -1 : 1
+    }
+    if (!block) {
+      let textblock = cx.doc.resolve(pos).textblockParent
+      block = textblock && TextblockMap.get(cx, textblock.start, textblock.node)
+    }
     if (!block) {
       let next = scanNormalFrom(cx, pos, side, forward)
       if (!next) return last
       ;({pos, side} = next)
+    } else if (visually) {
+      let index = block.toIndex(pos)
+      let spanI = BidiSpan.find(block.order, index, side), span = block.order[spanI]
+      if (forward && index == span.side(true, block.ltr)) {
+        if (spanI == block.order.length - 1) {
+          pos = block.end + 1
+          continue
+        }
+        span = block.order[++spanI]
+        pos = block.fromIndex(span.side(false, block.ltr))
+      } else if (!forward && index == span.side(false, block.ltr)) {
+        if (!spanI) {
+          pos = block.start - 1
+          continue
+        }
+        span = block.order[--spanI]
+        pos = block.fromIndex(span.side(true, block.ltr))
+      }
+      let dir: -1 | 1 = (span.ltr == block.ltr) == forward ? 1 : -1
+      let group = groupAt(block, pos, dir)
+      if (!group) {
+        pos = forward ? block.end + 1 : block.start - 1
+      } else {
+        let end = dir < 0 ? Math.max(block.fromIndex(span.from), group.from) : Math.min(block.fromIndex(span.to), group.to)
+        pos = end
+        side = -dir as -1 | 1
+        last = {pos, side}
+        if (group.type == "word") return last
+      }
     } else {
-      let map = TextblockMap.get(cx, block.start, block.node)
-      let next = map.skipWord(pos, side, forward, visually)
-      if (next) return next
-      if (!block.parent) return last
-      let end: {pos: number, side: -1 | 1} = forward ? {pos: block.end, side: 1} : {pos: block.start, side: -1}
-      if (end.pos != start) last = end
-      pos = forward ? block.after : block.before
+      let group = groupAt(block, pos, forward ? 1 : -1)
+      if (!group) {
+        pos = forward ? block.end + 1 : block.start - 1
+      } else {
+        pos = forward ? group.to : group.from
+        side = forward ? -1 : 1
+        last = {pos, side}
+        if (group.type == "word") return last
+      }
     }
   }
 }
 
-export function wordAt(state: GardState, pos: number, bias: -1 | 1) {
-  let res = state.doc.resolve(pos)
-  if (!res.parent.node.inlineContent) return null
-  let start = pos, end = pos, text = ""
-  scanBack: for (let i = res.index - (res.inText ? 0 : 1), cur = res.nodeBefore; cur;) {
-    if (!cur.is(Leaf.Text)) break
-    for (let j = cur.length; j > 0;) {
-      let next = findClusterBreak(cur.param, j, false)
-      let ch = cur.param.slice(next, j)
-      if (!/\p{L}|\p{N}/u.test(ch)) break scanBack
-      text = ch + text
-      start -= (j - next)
-      j = next
+type GroupType = "word" | "space" | "other"
+
+function charType(ch: string): GroupType | null {
+  return ch == "\ufffc" ? null : /\s/.test(ch) ? "space" : /\p{L}|\p{N}/u.test(ch) ? "word" : "other"
+}
+
+// Find the word or group of all-whitespace/all-non-whitespace/letter
+// characters at the given position and side, if any.
+//
+// When there is a group boundary precisely at the position, if bias
+// is 0, prefer the side that has a word or, failing that,
+// non-whitespace. Otherwise, only use the group at the given side.
+export function groupAt(
+  block: TextblockMap, pos: number, bias: -1 | 0 | 1
+): {from: number, to: number, type: "word" | "space" | "other"} | null {
+  let index = block.toIndex(pos)
+  let typeBefore = index == 0  ? null : charType(block.text[index - 1])
+  let typeAfter = index == block.text.length ? null : charType(block.text[index])
+  let type: GroupType | null
+  if (typeBefore == typeAfter || bias < 0) {
+    type = typeBefore
+  } else if (bias > 0) {
+    type = typeAfter
+  } else {
+    type = typeBefore == "word" || typeAfter == "word" ? "word"
+      : !typeBefore ? typeAfter : !typeAfter ? typeBefore : "other"
+  }
+  if (!type) return null
+
+  if (type != "space" && (Intl as any).Segmenter) {
+    let before = /[^\s\ufffc]*$/.exec(block.text.slice(0, index))!
+    let after = /^[^\s\ufffc]*/.exec(block.text.slice(index))!
+    let base = pos - before[0].length
+    let segments = new (Intl as any).Segmenter(undefined, {granularity: "word"}).segment(before[0] + after[0])
+    for (let seg of segments) if (seg.isWordLike) {
+      let from = seg.index + base, to = from + seg.segment.length
+      if (to >= pos && from <= pos && (!bias || (bias < 0 ? from < pos : to > pos)))
+        return {from, to, type: "word"}
     }
-    if (!i) break
-    cur = res.parent.content[--i]
   }
-  scanForward: for (let i = res.index + 1, cur = res.nodeAfter; cur;) {
-    if (!cur.is(Leaf.Text)) break
-    for (let j = 0; j < cur.length;) {
-      let next = findClusterBreak(cur.param, j, true)
-      let ch = cur.param.slice(j, next)
-      if (!/\p{L}|\p{N}/u.test(ch)) break scanForward
-      text += ch
-      end += (next - j)
-      j = next
-    }
-    if (i == res.parent.content.length) break
-    cur = res.parent.content[i++]
-  }
-  if (!(Intl as any).Segmenter) return GardSelection.undirectionalRange(start, end)
-  let best: any = null, local = pos - start
-  for (let segment of new (Intl as any).Segmenter(undefined, {granularity: "word"}).segment(text)) {
-    if (segment.isWordLike && segment.index <= local && segment.index + segment.segment.length >= local && (!best || bias > 0))
-      best = segment
-  }
-  return best ? GardSelection.undirectionalRange(start + best.index, start + best.index + best.segment.length) : null
+
+  let startI = index, endI = index
+  while (startI > 0 && charType(block.text[startI - 1]) == type) startI--
+  while (endI < block.text.length && charType(block.text[endI]) == type) endI++
+  return startI < endI ? {from: pos - (index - startI), to: pos + (endI - index), type} : null
 }

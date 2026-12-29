@@ -1,7 +1,7 @@
 import ist from "ist"
-import {Pos, Plot, Leaf} from "wordgard/doc"
+import {Pos, Plot, Leaf, Mark} from "wordgard/doc"
 import {basicBuilders, tag} from "./schema.ts"
-const {doc, p, br, li, ul, $img} = basicBuilders
+const {doc, p, br, li, ul, $img, strong, a} = basicBuilders
 
 function testPos(name: string, doc: Plot.Doc, ...contexts: ([string, number] | [string, number, number])[]) {
   it(name, () => {
@@ -20,7 +20,7 @@ function testPos(name: string, doc: Plot.Doc, ...contexts: ([string, number] | [
   })
 }
 
-describe("Context", () => {
+describe("Pos", () => {
   testPos("can find a top-level position", doc(p("one"), 0, p("two")), ["Doc", 1])
 
   testPos("can find a position in text", doc(p("on", 0, "e")), ["Paragraph", 0, 2], ["Doc", 0])
@@ -79,5 +79,44 @@ describe("Context", () => {
     ist(pPos.after, 6)
     ist(iPos.before, 4)
     ist(iPos.after, 5)
+  })
+
+  describe("marks", () => {
+    function markStr(m: Mark.Set) { return m.map(m => m.name).join() }
+
+    it("finds the set of marks at the position", () => {
+      let d = doc(p(strong("hi")))
+      ist(markStr(d.resolve(2).marks()), "Strong")
+      ist(markStr(d.resolve(1).marks()), "Strong")
+      ist(markStr(d.resolve(3).marks()), "Strong")
+    })
+
+    it("uses the inclusive marks from the content before", () => {
+      let d = doc(p(strong("a"), "b"))
+      ist(markStr(d.resolve(2).marks()), "Strong")
+      ist(markStr(d.resolve(3).marks()), "")
+    })
+
+    it("uses the inclusive marks from the content after at start of block", () => {
+      ist(markStr(doc(p(strong("ab"))).resolve(1).marks()), "Strong")
+    })
+
+    it("doesn't use non-inclusive marks at their boundaries", () => {
+      let d = doc(p(a("/", "ab"), "c", a("/", "d")))
+      ist(markStr(d.resolve(1).marks()), "")
+      ist(markStr(d.resolve(2).marks()), "Link")
+      ist(markStr(d.resolve(3).marks()), "")
+      ist(markStr(d.resolve(4).marks()), "")
+      ist(markStr(d.resolve(5).marks()), "")
+    })
+
+    it("does use non-inclusive marks that continue after the node", () => {
+      ist(markStr(doc(p(a("/", "ab"), strong(a("/", "cd")))).resolve(3).marks()), "Link")
+    })
+
+    it("uses the content inside the range as reference passing an end pos", () => {
+      let d = doc(p(strong("a"), "b", strong("c")))
+      ist(markStr(d.resolve(2).marks(d.resolve(3))), "")
+    })
   })
 })

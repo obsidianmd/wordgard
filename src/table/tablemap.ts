@@ -3,7 +3,7 @@ import {Table, ColSpan, RowSpan} from "wordgard/types"
 
 type Problem =
   | {type: "collision", pos: number}
-  | {type: "missing", row: number, n: number}
+  | {type: "missing", row: number, col: number}
   | {type: "overlong_rowspan", pos: number, n: number}
 
 class MapData {
@@ -113,7 +113,8 @@ export class TableMap {
   /// given row and column (which must be in bounds for the table).
   cellAt(col: number, row: number) {
     let {width, map} = this.data
-    return map[col + row * width] + this.start || null
+    let pos = map[col + row * width]
+    return pos ? pos + this.start : null
   }
 
   /// Get the position at the start of the given row (which may be
@@ -127,7 +128,8 @@ export class TableMap {
   /// Get the position where a cell would have to be inserted to
   /// appear at the given column and row.
   cellInsertionPos(col: number, row: number) {
-    let {width, map} = this.data
+    let {width, height, map} = this.data
+    if (col > width || row > height) throw new Error("Position out of bounds")
     for (let scan = col;; scan++) {
       if (scan == width) return this.rowPos(row + 1) - 1
       let index = scan + row * width, pos = map[index]
@@ -193,42 +195,56 @@ function computeMap(table: Plot) {
   let cellEnd = new Map<number, number>()
 
   for (let row = 0, pos = 0; row < height; row++) {
-    let rowNode = table.content[row] as Plot, mapPos = row * width
+    let rowNode = table.content[row] as Plot, rowStart = row * width, mapPos = rowStart
     pos++
-    for (let i = 0, col = 0;; i++) {
-      while (mapPos < map.length && map[mapPos] != 0) mapPos++
+    for (let i = 0;; i++) {
+      while (mapPos < rowStart + width && map[mapPos] != 0) mapPos++
       if (i == rowNode.content.length) break
       let cellNode = rowNode.content[i]
       cellEnd.set(pos, pos + cellNode.length)
       let colSpan = cellNode.mark(ColSpan) ?? 1, rowSpan = cellNode.mark(RowSpan) ?? 1
-      let exceed = col + colSpan - width
+      let exceed = (mapPos - rowStart) + colSpan - width
       if (exceed > 0) {
         map = growMap(map, width, height, exceed)
         width += exceed
         mapPos += row * exceed
       }
+      let didCollide = false
       for (let h = 0; h < rowSpan; h++) {
         if (h + row >= height) {
           (problems || (problems = [])).push({type: "overlong_rowspan", pos, n: rowSpan - h})
           break
         }
-        let start = mapPos + (h * width), collided = 0
+        let start = mapPos + (h * width)
         for (let w = 0; w < colSpan; w++) {
           if (map[start + w] == 0) map[start + w] = pos
-          else collided++
+          else didCollide = true
         }
-        if (collided) (problems || (problems = [])).push({type: "collision", pos})
       }
+      if (didCollide) (problems || (problems = [])).push({type: "collision", pos})
       mapPos += colSpan
-      col += colSpan
       pos += cellNode.length
     }
     pos++
   }
   for (let row = 0, i = 0; row < height; row++) {
-    let missing = 0
-    for (let col = 0; col < width; col++) if (map[i++] == 0) missing++
-    if (missing) (problems || (problems = [])).push({type: "missing", row, n: missing})
+    for (let col = 0, moved = 0; col < width; col++) if (map[i++] == 0) {
+      let probCol = col
+      // If we are on the first row, and there are there are no filled
+      // cells after this one, and no row-spanning ones before, prefer
+      // to insert at the start of the row.
+      move: if (row == 0) {
+        for (let j = 0; j < width; j++) {
+          let mapPos = row * width + j
+          if (j > col && map[mapPos] != 0) break move
+          if (j < col &&
+              (row < height - 1 && map[mapPos + width] == map[mapPos] || row > 0 && map[mapPos - width] == map[mapPos]))
+            break move
+        }
+        probCol = moved++
+      }
+      ;(problems || (problems = [])).push({type: "missing", row, col: probCol})
+    }
   }
 
   return new MapData(table, width, height, map, problems, cellEnd)

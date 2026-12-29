@@ -1,3 +1,187 @@
+## 0.8.0 (2026-12-16)
+
+### Breaking changes
+
+`pasteHandler` is passed a `ClipboardEvent` instead of an `InputEvent` (again).
+
+`GardSelection.replacementRange` no longer exists. Replacement should use the selection's ranges.
+
+Cell selections now store the extent of their head cell as their base range, rather than the range between their head and anchor cells.
+
+`CellSelection.between` has been replaced with `CellSelection.create`, which takes the positions before the head/anchor cells, rather than the positions around them.
+
+`GardSelection.near` no longer takes a `goalColumn` argument. Instead its fourth argument now gives the default search direction.
+
+The `refresh` option to `decoratePlots` no longer supports returning a predicate.
+
+`Mark.Spec.keepOnSplit` now defaults to true.
+
+`ChangeSet.Change` and `ChangeSet.Spec` have been changed to be less implicit about how changes are combined. Fitted changes are now treated differently from precise changes, and merging different specs now needs to be made explicit by wrapping them in `{merge: [...]}`.
+
+`Correction.check` now takes both the old and the new document as arguments.
+
+`GardState.wordAt` now returns a `{from, to}` range rather than a selection object.
+
+### Bug fixes
+
+Don't get stuck in composing state when the browser fails to fire a compositionend event.
+
+Fix failure to call paste handlers with a custom selection active on Chrome.
+
+Fix a regression in mapping range sets with adjacent replaced ranges.
+
+Fix a bug that caused `disconnect` to be called inappropriately on widgets in a node's inner structure whenever that node was changed.
+
+Fix an issue in the way commands like `mergeCells` determined whether any of the selected cells stuck out of the selected rectangle.
+
+Make sure menubar drop-downs cover editor tooltips.
+
+Fix an issue where point shape/attribute decorations would not be applied if the update starts right at that point.
+
+Fix a bug where a point set could still be mutated by a `modify` call that reused some of its chunks.
+
+Fix an issue where focusing the editor via the DOM sometimes reset its selection to the start of the document.
+
+Don't blindly move selection to the editor after menu interactions that take focus.
+
+Typing over, or inserting something like a table or line break, when a multi-range selection is active now deletes the content in the non-empty secondary ranges.
+
+Fix tooltips and the cursor to show up in the proper place when the editor is scaled.
+
+Typing in front of an extending character will now move the cursor past that character, rather than back before the inserted text.
+
+Add support for nested matching plots in `decoratePlots`.
+
+Allow `moveVertically` to create cursors between whitespace-preserving textblocks.
+
+Fix an issue where cursor style affected by decorations would 'stick' when moving to a similar but undecorated empty block.
+
+Fix a bug in the cell selection transaction extender that would make it create incorrect or even invalid selections when the transaction that triggered it also made document changes.
+
+Fix a regression that left in-editor widgets editable when they shouldn't be.
+
+Fix a bug in `RangeSet.compareRanges` that could cause it to ignore ranges right after a chunk that both sets share.
+
+Fix broken handling of `PointSet` chunks, leading to incorrect iteration and set building in some circumstances.
+
+Fix an issue where `ChangeSet.transform` could fail to create converging changes when manipulating set-valued marks in overlapping changes.
+
+Make selections convering empty tables visible.
+
+Automatically close isolating plots when parsing clipboard input.
+
+Make sure the content element is at least as big as the scroller, so that clicking inside of that lands on the content.
+
+Don't treat lifting a block out from the start of its parent a split of the parent.
+
+Make `deleteEmptyPlot` avoid trying to delete a block that is needed to fulfill schema constraints.
+
+Properly bind `moveByWord` to Alt-ArrowLeft/Right on MacOS, rather than using Cmd.
+
+Make it harder to accidentally break up a parent node with a fitted change.
+
+Fix an issue where child list corrections weren't notified of joined child nodes, and in some cases wouldn't run when there were content corrections active.
+
+Fix an issue in parsing links that could add browser-dependent noise to the link in some situations.
+
+Fix a bug that caused the `html` and `text` argument to `pasteHandler` to be flipped.
+
+Strip body/html/head tags (and their surrounding whitespace) from pasted HTML before parsing it.
+
+Properly make `markAllowed` return false for non-spanning marks on text nodes.
+
+Avoid recreating a CSP policy on every paste.
+
+Fix a crash when pasting with a CSP active that didn't allow duplicat policy names.
+
+Make sure composing mark removal with overwriting of the mark actually removes it.
+
+Fix a crash in table shape corrections when a cell is entirely covered by others.
+
+Fix a crash when there were decorations inside an atomic plot.
+
+Avoid a crash in cell selection drawing by making sure the selection ranges are sorted.
+
+Fix a problem where `mergeCells` would drop content of cells starting with an empty plot.
+
+Fix an issue where plugins added to an existing editor wouldn't have their `connect` method called.
+
+Make sure table manipulation commands respect `readOnly`.
+
+Make sure pastes in a read-only editor have no effect.
+
+Fix a bug causing `posAtCoords` between nodes in a vertically-laid-out parent to always return a side of 1.
+
+Fix a crash in `transformUpdate` when applying corrections.
+
+Don't preverse marks from the block before when joining backward onto an empty block.
+
+Fix a bug where `ChangeSet.empty` would return true for a change that changed a mark across the whole document.
+
+Make typing over content preserve the marks of the original content.
+
+Avoid a crash caused by trying to preserve the composition when its context has been replaced by other content.
+
+Make sure the selection is a cursor in an inline context when composition starts.
+
+Fix a mistake in `RangeSet.modify` that would make it recurse endlessly when called on a set with overlapping ranges.
+
+Fix a bug in `TextblockMap.toIndex` that would cause it to return incorrect indices for positions between atom leaf nodes.
+
+Make sure `transposeChars` keeps the marks on the character it moves.
+
+Make sure input rules with a string `apply` option preserve the marks of the original text.
+
+Make `InputRule.textblockType` preserve marks when it can.
+
+Avoid hiding the cursor when the editor doesn't have focus, so that nested fields don't lose their cursor.
+
+Fix a crash in cursor-drawing that occurs when the document contains hidden content.
+
+Fix a bug in `moveByUnit` causing it to refuse to select nodes when in an isolating parent node.
+
+Fix an issue that could cause an infinite loop when querying `posAtCoords` on text content that takes up no space on the screen.
+
+Fix an issue where cursor barriers were ignored when moving out of a block with `moveVertically`.
+
+Fix an issue in table cell pasting where splitting cells with a row span could corrupt the table.
+
+Fix an issue where table corrections failed to properly fix cells that overlapped with others in multiple rows.
+
+Make sure `GardSelection.skipWord` properly uses a segmenter to determine word extent.
+
+Fix an issue where attributes with the empty string as value were treated as not present when matching attributes in the DOM parser.
+
+Fix some issues with table correction in cases where rows below the first add width.
+
+Fix a bug in `TableMap.cellAt` that caused it to return a bogus number instead of null when a cell is missing.
+
+Fix broken handling of scrolling things below panels into view.
+
+### New features
+
+There's now also a `createOnAsterisk` input rule included in the `bulletList` schema extension.
+
+`GardSelection` now has a `replaceWith` method that helps create a change set for a selection replacement.
+
+`parse.Options.isOpen` now gets passed the current plot tag.
+
+`Pos.Node` and `Pos.Plot` now support `tag`, `type`, and `content` shorthands to get at properties of their target node.
+
+`Pos.Node` now has `posBefore` and `posAfter` getter to get position objects near the node.
+
+`Pos.Plot` now has `posAtStart` and `posAtEnd` getter producing positions at the start/end of the plot.
+
+`Wordgard.paste` now takes a `plain` argument to control whether to prefer plain-text paste is preferred, rather than looking at the state of the shift key.
+
+`GardState.parseRule` now allows you to configure the set of parse rules used by the editor (available under `GardState.parseRules`).
+
+Menu item objects now have a `configure` method to create a similar item with some of the options overwritten.
+
+The newly exported `createTextblock` command helper function makes sure there is a textblock around the selection.
+
+The new `GardState.groupAt` function finds the word or group of space or non-word/non-space characters at a given position.
+
 ## 0.7.0 (2026-11-11)
 
 ### Breaking changes

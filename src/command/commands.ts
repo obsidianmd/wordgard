@@ -3,7 +3,8 @@ import {GardSelection, GardState, Transaction} from "wordgard/state"
 import {type Wordgard} from "wordgard/editor"
 import {Alignment, Direction, Emphasis, Strong, Underline} from "wordgard/types"
 import {Command} from "./command"
-import {joinForward, joinBackward, liftEmptyBlock, liftTextblock, enterInCode,
+import {joinForward, joinBackward, liftEmptyBlock, liftTextblock,
+        createTextblock, enterInCode,
         clearNonFitting, autoJoinBlocks,
         deleteSelection, deleteEmptyPlot, deleteForward, deleteBackward,
         splitTextblock, joinListItems, findUnwrappable, doUnwrapBlock,
@@ -29,7 +30,10 @@ export const insertText: Command.Pure<{from: number, to: number, insert: string,
     changes: isSel ? selection.replaceWith(insert ? Leaf.text(insert, marks) : [])
       : {from, to, fit: insert ? [Leaf.text(insert, marks)] : []},
     scrollIntoView: true,
-    selection: (cx, changes) => GardSelection.near(cx, changes.mapPos(to, 1), -1),
+    selection: (cx, changes) => {
+      let found = changes.findInserted(t => t.is(Leaf.Text) && t.param == insert)
+      return GardSelection.near(cx, found == null ? changes.mapPos(to, 1) : found + insert.length, -1)
+    },
     userEvent
   }
 }
@@ -65,26 +69,7 @@ export const insertLineBreak: Command.Pure = ({state}) => {
 /// splitTextblock}.
 export const enter: Command.Pure = ({state}) => {
   if (state.readOnly) return false
-  let {sel, doc} = state
-
-  // When not in an inline context, try to create new empty textblock
-  if (!sel.head.parent.node.inlineContent || !sel.anchor.parent.node.inlineContent) {
-    let {from, to} = sel
-    let wrap = doc.schema.findWrapping(from.parent.type, Leaf.Text)
-    if (!wrap) return false
-    let content: Plot[] = []
-    for (let i = wrap.length - 1; i >= 0; i--) content = [wrap[i].create(content)]
-    let changes = ChangeSet.create(state.doc, {from: from.pos, to: to.pos, fit: content})
-    let placed = content.length ? changes.findInserted(t => t == content[0].tag) : null
-    return {
-      changes,
-      selection: placed != null ? (cx => GardSelection.near(cx, placed + wrap.length, -1, -1)) : undefined,
-      scrollIntoView: true,
-      userEvent: "insert.textblock"
-    }
-  }
-
-  return enterInCode(state) || liftEmptyBlock(state) || splitTextblock(state)
+  return createTextblock(state) || enterInCode(state) || liftEmptyBlock(state) || splitTextblock(state)
 }
 
 /// Delete the selection, or the unit after or before the selection.
@@ -229,7 +214,7 @@ export const transposeChars: Command.Pure = ({state}) => {
   let lenAfter = findClusterBreak(after.param, 0)
   return {
     changes: [{from: head - lenBefore, to: head},
-              {from: head + lenAfter, insert: [Leaf.text(before.param.slice(before.param.length - lenBefore))]}],
+              {from: head + lenAfter, insert: [Leaf.text(before.param.slice(before.param.length - lenBefore), before.marks)]}],
     selection: GardSelection.cursor(head + lenAfter, -1),
     scrollIntoView: true,
     userEvent: "transpose"
@@ -552,11 +537,15 @@ export const moveByUnit: Command.Pure<{dir: "left" | "right" | "forward" | "back
   } else {
     let next: GardSelection | null = selection.nextNormalCursor(state, forward)
     if (!next) return false
-    if (!extend) state.doc.iterate(Math.min(selection.head, next.head), Math.max(selection.head, next.head), (node, pos) => {
-      if (node.type.isSelectable && state.isAtom(node.type))
-        next = GardSelection.node(pos, node)
-      if (node.isPlot) return !node.type.isolating
-    })
+    if (!extend) {
+      let from = Math.min(selection.head, next.head), to = Math.max(selection.head, next.head)
+      state.doc.iterate(from, to, (node, pos) => {
+        if (node.type.isSelectable && state.isAtom(node.type))
+          next = GardSelection.node(pos, node)
+        if (node.isPlot && node.type.isolating && !(pos < from && pos + node.length > to))
+          return false
+      })
+    }
     return setSelection(extend ? extendSel(selection, next as GardSelection.Text) : next)
   }
 }

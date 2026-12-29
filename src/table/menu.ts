@@ -1,7 +1,7 @@
 import {Wordgard} from "wordgard/editor"
 import {GardState, GardSelection} from "wordgard/state"
 import {Table, TableRow, RowSpan, ColSpan} from "wordgard/types"
-import {Plot} from "wordgard/doc"
+import {Plot, Node} from "wordgard/doc"
 import {Command, Menu} from "wordgard/command"
 import {tablePhrases} from "wordgard/phrases"
 import {cellTag, headerCellTag, addRow, deleteRow as _deleteRow, addColumn,
@@ -253,8 +253,14 @@ export namespace tableMenu {
     run: _splitCell,
     select: state => {
       let {selection} = state
-      if (!(selection instanceof CellSelection) || selection.ranges.length != 1) return false
-      let cell = state.sel.from.nodeAfter
+      let cell: Plot | undefined
+      if (selection instanceof CellSelection && selection.ranges.length == 1) {
+        cell = state.sel.from.nodeAfter as Plot
+      } else {
+        let parent = state.sel.head.matchingParent(({type}) => state.schema.matchNode(type, Node.Group.TableCell))
+        if (parent && selection.anchor >= parent.start && selection.anchor <= parent.end)
+          cell = parent.node
+      }
       return !!(cell && (cell.mark(ColSpan) || cell.mark(RowSpan)))
     },
     label: tablePhrases.ref("split_cell"),

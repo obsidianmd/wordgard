@@ -377,8 +377,8 @@ class ParseContext {
     for (let rule of this.rules.attributeRules) if (!matched.has(rule.attribute)) {
       let isStyle = /^style\//.test(rule.attribute)
       let value = !isStyle ? elt.getAttribute(rule.attribute) :
-        hasStyles ? style.getPropertyValue(rule.attribute.slice(6)) : ""
-      if (!value) continue
+        hasStyles && style.getPropertyValue(rule.attribute.slice(6)) || null
+      if (value == null) continue
       let hasParam = Object.prototype.hasOwnProperty.call(rule, "param"), param = rule.param
       if (rule.readAttribute) {
         param = rule.readAttribute(value)

@@ -43,19 +43,19 @@ export function writeClipboard(state: GardState, slice: Slice, data: DataTransfe
     openAttr: "wg-open"
   }).toDOM()
 
-  let needsWrap, wrappers = 0
+  let needsWrap
   while (dom.firstChild && isElt(dom.firstChild) && (needsWrap = wrapMap[dom.firstChild.nodeName.toLowerCase()])) {
     for (let i = needsWrap.length - 1; i >= 0; i--) {
       let wrapper = doc.createElement(needsWrap[i])
       wrapper.setAttribute("wg-wrap", "true")
       while (dom.firstChild) wrapper.appendChild(dom.firstChild)
       dom.appendChild(wrapper)
-      wrappers++
     }
   }
 
-  if (dom.firstChild && isElt(dom.firstChild))
-    (dom.firstChild as Element).setAttribute("wg-content", "true")
+  let tagElt = dom.firstChild
+  if (!tagElt || !isElt(tagElt)) tagElt = dom.insertBefore(document.createElement("span"), dom.firstChild)
+  ;(tagElt as Element).setAttribute("wg-content", "true")
 
   let wrap = doc.createElement("div")
   wrap.appendChild(dom)
@@ -90,6 +90,7 @@ export function readClipboard(state: GardState, html: string, text: string, targ
     if (browser.webkit) restoreReplacedSpaces(dom)
 
     let fromWordgard = dom.querySelector("[wg-content=true]")
+    if (fromWordgard && fromWordgard.tagName == "SPAN" && !fromWordgard.firstChild) fromWordgard.remove()
     slice = parse.slice(state.schema, dom, {
       collapseWhiteSpace: !fromWordgard,
       isOpen: fromWordgard ? isOpen : (e, tag) => tag.type.isolating ? "" : "start end",
@@ -128,6 +129,7 @@ function readClipboardText(state: GardState, text: string, context: Pos, plain: 
 // elements for innerHTML to work. I.e. if you do `div.innerHTML =
 // "<td>..</td>"` the table cells are ignored.
 const wrapMap: {[node: string]: string[]} = {
+  __proto__: null as any,
   thead: ["table"],
   tbody: ["table"],
   tfoot: ["table"],
