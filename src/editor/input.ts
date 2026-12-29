@@ -755,7 +755,7 @@ function compositionUpdate(wg: Wordgard, event: CompositionEvent) {
   LOG_input && console.log(event.type, !!wg.inputState.composing)
   if (!wg.inputState.composing) {
     // If we're not in a simple inline cursor position, try to fix that first
-    if (!wg.state.sel.from.parent.type.inlineContent || !wg.state.selection.empty) {
+    if ((!wg.state.sel.from.parent.type.inlineContent || !wg.state.selection.empty) && !wg.state.readOnly) {
       let fix = createTextblock(wg.state) || deleteSelection(wg.state)
       if (fix) {
         let tr = wg.state.update(fix)
