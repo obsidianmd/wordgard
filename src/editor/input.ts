@@ -800,6 +800,27 @@ function inEditableDOM(wg: Wordgard, node: DOMNode | null) {
   return tile ? !(tile.isPoint || tile instanceof WidgetTile) : false
 }
 
+// Return true if there is something other than a string of close
+// tokens followed by open tokens for non-atomic plots between the
+// given positions.
+function isNextTo(pos: Pos, to: number) {
+  if (pos.inText) return pos.pos == to
+  let {parent, index, pos: at} = pos, dir = to > at ? 1 : -1
+  while (at != to && parent.parent && (dir > 0 ? index == parent.content.length : index == 0)) {
+    index = parent.index + (dir > 0 ? 1 : 0)
+    parent = parent.parent
+    at += dir
+  }
+  for (let {node} = parent; at != to && (dir > 0 ? index < node.content.length : index > 0);) {
+    let next = node.content[index + (dir < 0 ? -1 : 0)]
+    if (!next.isPlot || next.type.isAtom) break
+    node = next
+    index = dir > 0 ? 0 : next.content.length
+    at += dir
+  }
+  return at == to
+}
+
 function isDeletionInputEvent(type: string) { return /^delete(Content|Word|ByComposition)/.test(type) }
 
 const inputTypeCommands: {[inputType: string]: Command.Bound | Command} = {
@@ -934,7 +955,15 @@ const baseHandlers: {[e in keyof HTMLElementEventMap]?: (wg: Wordgard, event: HT
     if (ranges.length) {
       let r = ranges[0], empty = r.collapsed
       let from = wg.inputState.getDOMPos(r.startContainer, r.startOffset)
-      data.domRange = {from, to: empty ? from : wg.inputState.getDOMPos(r.endContainer, r.endOffset), range: r}
+      let to = empty ? from : wg.inputState.getDOMPos(r.endContainer, r.endOffset)
+      // Some browsers (Chrome, Safari) 'correct' target ranges when
+      // the cursor isn't in an inline position, moving it to a nearby
+      // inline position.
+      if (wg.state.selection.from != from && !wg.state.sel.from.parent.type.inlineContent && isNextTo(wg.state.sel.from, from))
+        from = wg.state.selection.from
+      if (wg.state.selection.to != to && !wg.state.sel.to.parent.type.inlineContent && isNextTo(wg.state.sel.to, to))
+        to = wg.state.selection.to
+      data.domRange = {from, to, range: r}
       editable = inEditableDOM(wg, r.startContainer) && (empty || inEditableDOM(wg, r.endContainer))
     }
     wg.inputState.beforeInput(event, wg.inputState.pendingInputEvent = data)
