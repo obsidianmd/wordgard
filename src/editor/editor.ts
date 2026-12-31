@@ -267,7 +267,7 @@ export class Wordgard {
   }
 
   private runUpdate(update: Wordgard.Update, domChanges: readonly number[] | null) {
-    let composition = this.composing ? this.inputState.getCompositionInfo(this) : null
+    let composition = this.composing ? this.inputState.getCompositionInfo() : null
     if (this.composing && !composition) this.inputState.abortComposition()
     let changes = domChanges ? addUpdated(update.changes.sections, domChanges) : update.changes.sections
     let prevDocTile = this.docTile

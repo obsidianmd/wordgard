@@ -80,7 +80,7 @@ export class InputState {
   // Track the current composition. Count changes to determine whether
   // a given change is the first one, and track the text node that
   // composition is happening in.
-  composing: null | {changes: number, target: Text | null} = null
+  composing: null | {changes: number, target: Text | null, moved: boolean} = null
   // End time of the previous composition
   compositionEndedAt = 0
   // Used in a kludge to detect when an Enter keypress should be
@@ -341,10 +341,10 @@ export class InputState {
     this._domMapping = change.invert(domDoc).compose(this._domMapping)
   }
 
-  findComposition(prev: Text | null): Text | null {
-    let {focusNode, focusOffset} = this.wg.observer.selectionRange
-    if (!focusNode) return null
-    let before = textNodeBefore(focusNode, focusOffset), after = textNodeAfter(focusNode, focusOffset)
+  findComposition(prev: Text | null, node?: Node | null, offset = 0): Text | null {
+    if (!node) ({focusNode: node, focusOffset: offset} = this.wg.observer.selectionRange)
+    if (!node) return null
+    let before = textNodeBefore(node, offset!), after = textNodeAfter(node, offset!)
     if (!before || !after || before == after) {
       return before || after
     } else {
@@ -355,10 +355,10 @@ export class InputState {
     }
   }
 
-  getCompositionInfo(wg: Wordgard): CompositionInfo | null {
-    let wrap = this.wrappingComposition
+  getCompositionInfo(): CompositionInfo | null {
+    let wrap = this.wrappingComposition, {state} = this.wg
     if (wrap) {
-      let sel = wg.state.selection.head
+      let sel = state.selection.head
       return {
         fromB: sel, toB: sel,
         text: "",
@@ -371,7 +371,7 @@ export class InputState {
     if (!comp || !(comp.target = this.findComposition(comp.target))) return null
     let value = comp.target.nodeValue!
     let fromB = this.posAtDOM(comp.target, 0, 1), toB = fromB + value.length
-    if (toB > wg.state.doc.length || wg.state.doc.textContent({from: fromB, to: toB}) != value)
+    if (toB > state.doc.length || state.doc.textContent({from: fromB, to: toB}) != value)
       return null
     let disrupted = false
     this.domMapping.iterChanges((fA, tA, fB, tB) => {
@@ -754,6 +754,7 @@ function compositionEnd(wg: Wordgard) {
 function compositionUpdate(wg: Wordgard, event: CompositionEvent) {
   LOG_input && console.log(event.type, !!wg.inputState.composing)
   if (!wg.inputState.composing) {
+    let moved = false
     // If we're not in a simple inline cursor position, try to fix that first
     if ((!wg.state.sel.from.parent.type.inlineContent || !wg.state.selection.empty) && !wg.state.readOnly) {
       let fix = createTextblock(wg.state) || deleteSelection(wg.state)
@@ -765,10 +766,11 @@ function compositionUpdate(wg: Wordgard, event: CompositionEvent) {
           }})
         wg.dispatch(tr)
         wg.flush()
+        moved = true
       }
     }
 
-    wg.inputState.composing = {changes: 0, target: null}
+    wg.inputState.composing = {changes: 0, target: null, moved}
 
     let wrap: Mark.Set | null = null
     if (!event.data) {
@@ -944,7 +946,7 @@ const baseHandlers: {[e in keyof HTMLElementEventMap]?: (wg: Wordgard, event: HT
     // Safari will occasionally forget to fire compositionend at the end of a dead-key composition
     if (browser.safari && type == "insertText" && wg.inputState.composing) compositionEnd(wg)
     if (compositionInputTypes.has(type) && !wg.inputState.composing)
-      wg.inputState.composing = {changes: 0, target: null}
+      wg.inputState.composing = {changes: 0, target: null, moved: false}
 
     let data: InputEventData = {
       inputType: type,
@@ -984,8 +986,8 @@ const baseHandlers: {[e in keyof HTMLElementEventMap]?: (wg: Wordgard, event: HT
     LOG_input && console.log(`input ${event.inputType}${pending && pending.inputType == event.inputType ? "" : " (missing)"}`)
     if (!pending || pending.inputType != event.inputType || !pending.domRange) return false
     wg.inputState.pendingInputEvent = null
-    let change: ChangeSet.Change | undefined
-    if (compositionInputTypes.has(event.inputType) || event.inputType == "insertText") {
+    let change: ChangeSet.Change | undefined, composition = compositionInputTypes.has(event.inputType)
+    if (composition || event.inputType == "insertText") {
       let text = pending.data || ""
       change = {from: pending.domRange.from, to: pending.domRange.to, insert: text ? [Leaf.text(text)] : undefined}
     } else if (isDeletionInputEvent(event.inputType)) {
@@ -994,6 +996,26 @@ const baseHandlers: {[e in keyof HTMLElementEventMap]?: (wg: Wordgard, event: HT
       return false
     }
     wg.inputState.addDOMChange(ChangeSet.create(wg.inputState.domDoc, change))
+
+    // If the composition was moved at its start, and the browser has
+    // moved the selection away from it (Chrome and Safari tend to
+    // reset it back to where they *think* it should have started,
+    // instead of where it actually started), move it back again. See
+    // #238.
+    if (composition && wg.inputState.composing?.moved) {
+      wg.inputState.composing.moved = false
+      wg.observer.readSelectionRange()
+      let range = wg.observer.selectionRange
+      let head = wg.inputState.posAtDOM(range.focusNode!, range.focusOffset)
+      let targetRange = pending.domRange.range
+      let target = wg.inputState.findComposition(null, targetRange.endContainer, targetRange.endOffset)
+      if (target) {
+        let fromB = wg.inputState.posAtDOM(target, 0, 1), toB = fromB + target.nodeValue!.length
+        if ((head < fromB || head > toB) && (pending.domRange.to >= fromB && pending.domRange.to <= toB))
+          getSelection(wg.root)?.collapse(target, pending.domRange.from + (pending.data || "").length - fromB)
+      }
+    }
+
     return false
   }
 }
