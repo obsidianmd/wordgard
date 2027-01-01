@@ -208,6 +208,7 @@ function computeMap(table: Plot) {
         map = growMap(map, width, height, exceed)
         width += exceed
         mapPos += row * exceed
+        rowStart = row * width
       }
       let didCollide = false
       for (let h = 0; h < rowSpan; h++) {
@@ -228,7 +229,7 @@ function computeMap(table: Plot) {
     pos++
   }
   for (let row = 0, i = 0; row < height; row++) {
-    for (let col = 0, moved = 0; col < width; col++) if (map[i++] == 0) {
+    for (let col = 0; col < width; col++) if (map[i++] == 0) {
       let probCol = col
       // If we are on the first row, and there are there are no filled
       // cells after this one, and no row-spanning ones before, prefer
@@ -241,7 +242,7 @@ function computeMap(table: Plot) {
               (row < height - 1 && map[mapPos + width] == map[mapPos] || row > 0 && map[mapPos - width] == map[mapPos]))
             break move
         }
-        probCol = moved++
+        probCol = 0
       }
       ;(problems || (problems = [])).push({type: "missing", row, col: probCol})
     }

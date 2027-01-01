@@ -103,9 +103,25 @@ export function getScale(elt: HTMLElement, rect: DOMRect) {
   return {scaleX, scaleY}
 }
 
-export function scrollRectIntoView(dom: HTMLElement, rect: DOMRect, side: -1 | 1,
-                                   x: "nearest" | "start" | "end" | "center", y: "nearest" | "start" | "end" | "center",
-                                   xMargin: number, yMargin: number, ltr: boolean) {
+export function clipMargins(rect: DOMRect, margins: readonly {top?: number, bottom?: number}[]) {
+  if (!margins.length) return rect
+  let {left, right, top, bottom} = rect
+  for (let margin of margins) {
+    if (margin.top != null) top = Math.max(top, margin.top)
+    if (margin.bottom != null) bottom = Math.min(bottom, margin.bottom)
+  }
+  return new DOMRect(left, top, right - left, bottom - top)
+}
+
+export function scrollRectIntoView(
+  dom: HTMLElement,
+  rect: DOMRect,
+  side: -1 | 1,
+  x: "nearest" | "start" | "end" | "center", y: "nearest" | "start" | "end" | "center",
+  xMargin: number, yMargin: number,
+  covered: readonly {top?: number, bottom?: number, elt: Element}[],
+  ltr: boolean
+) {
   let doc = dom.ownerDocument!, win = doc.defaultView || window
 
   for (let cur: DOMNode | null = dom, stop = false; cur && !stop;) {
@@ -125,42 +141,43 @@ export function scrollRectIntoView(dom: HTMLElement, rect: DOMRect, side: -1 | 1
         // Make sure scrollbar width isn't included in the rectangle
         bounding = new DOMRect(rect.left, rect.top, cur.clientWidth * scaleX, cur.clientHeight * scaleY)
       }
+      let clip = clipMargins(bounding, covered)
 
       let moveX = 0, moveY = 0
       if (y == "nearest") {
-        if (rect.top < bounding.top) {
-          moveY = -(bounding.top - rect.top + yMargin)
-          if (side > 0 && rect.bottom > bounding.bottom + moveY)
-            moveY = rect.bottom - bounding.bottom + moveY + yMargin
-        } else if (rect.bottom > bounding.bottom) {
-          moveY = rect.bottom - bounding.bottom + yMargin
-          if (side < 0 && (rect.top - moveY) < bounding.top)
-            moveY = -(bounding.top + moveY - rect.top + yMargin)
+        if (rect.top < clip.top) {
+          moveY = -(clip.top - rect.top + yMargin)
+          if (side > 0 && rect.bottom > clip.bottom + moveY)
+            moveY = rect.bottom - clip.bottom + moveY + yMargin
+        } else if (rect.bottom > clip.bottom) {
+          moveY = rect.bottom - clip.bottom + yMargin
+          if (side < 0 && (rect.top - moveY) < clip.top)
+            moveY = -(clip.top + moveY - rect.top + yMargin)
         }
       } else {
-        let rectHeight = rect.bottom - rect.top, boundingHeight = bounding.bottom - bounding.top
+        let rectHeight = rect.bottom - rect.top, boundingHeight = clip.bottom - clip.top
         let targetTop =
           y == "center" && rectHeight <= boundingHeight ? rect.top + rectHeight / 2 - boundingHeight / 2 :
           y == "start" || y == "center" && side < 0 ? rect.top - yMargin :
           rect.bottom - boundingHeight + yMargin
-        moveY = targetTop - bounding.top
+        moveY = targetTop - clip.top
       }
       if (x == "nearest") {
-        if (rect.left < bounding.left) {
-          moveX = -(bounding.left - rect.left + xMargin)
-          if (side > 0 && rect.right > bounding.right + moveX)
-            moveX = rect.right - bounding.right + moveX + xMargin
-        } else if (rect.right > bounding.right) {
-          moveX = rect.right - bounding.right + xMargin
-          if (side < 0 && rect.left < bounding.left + moveX)
-            moveX = -(bounding.left + moveX - rect.left + xMargin)
+        if (rect.left < clip.left) {
+          moveX = -(clip.left - rect.left + xMargin)
+          if (side > 0 && rect.right > clip.right + moveX)
+            moveX = rect.right - clip.right + moveX + xMargin
+        } else if (rect.right > clip.right) {
+          moveX = rect.right - clip.right + xMargin
+          if (side < 0 && rect.left < clip.left + moveX)
+            moveX = -(clip.left + moveX - rect.left + xMargin)
         }
       } else {
         let targetLeft =
-          x == "center" ? rect.left + (rect.right - rect.left) / 2 - (bounding.right - bounding.left) / 2 :
+          x == "center" ? rect.left + (rect.right - rect.left) / 2 - (clip.right - clip.left) / 2 :
           (x == "start") == ltr ? rect.left - xMargin :
-          rect.right - (bounding.right - bounding.left) + xMargin
-        moveX = targetLeft - bounding.left
+          rect.right - (clip.right - clip.left) + xMargin
+        moveX = targetLeft - clip.left
       }
       if (moveX || moveY) {
         if (top) {
@@ -184,6 +201,7 @@ export function scrollRectIntoView(dom: HTMLElement, rect: DOMRect, side: -1 | 1
         }
       }
       if (top) break
+      covered = covered.filter(m => !cur!.contains(m.elt))
       cur = cur.assignedSlot || cur.parentNode
     } else if (cur.nodeType == 11) { // A shadow root
       cur = (cur as ShadowRoot).host
@@ -329,4 +347,19 @@ export function atElementStart(doc: HTMLElement, selection: SelectionRange) {
       node = node.parentNode!
     }
   }
+}
+
+export function clientRectsFor(node: DOMNode): ArrayLike<DOMRect> | null {
+  if (isElt(node)) {
+    let rects = node.getClientRects()
+    if (rects.length || getComputedStyle(node).display != "contents") return rects
+    let result: DOMRect[] = []
+    for (let child = node.firstChild; child; child = child.nextSibling) {
+      let inner = clientRectsFor(child)
+      if (inner) for (let i = 0; i < inner.length; i++) result.push(inner[i])
+    }
+    return result
+  }
+  if (isText(node)) return textRange(node, 0, node.nodeValue!.length).getClientRects()
+  return null
 }

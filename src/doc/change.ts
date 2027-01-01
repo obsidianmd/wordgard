@@ -1126,6 +1126,7 @@ class ChangeFitter implements Pos.Walker, SliceWalker {
       }
     }
     for (let i = depth; i < sync.length; i++) {
+      this.top.flags &= ~FitFlag.NeedsChild
       let tag = sync[i]
       this.stack.push(new FitLevel(tag.type))
       this.patch(0, tag)
@@ -1571,7 +1572,7 @@ function fitDeletion(doc: Plot.Doc, from: Pos, to: Pos) {
     if (!cx.node.inlineContent && toAtEnd && cx.parent.start == cxTo.parent!.start &&
         !(from.parent.start == to.parent.start && from.parent.node.inlineContent)) {
       replFrom = cx.posBefore
-      replTo = cx.posAfter
+      replTo = cxTo.posAfter
     }
   }
 

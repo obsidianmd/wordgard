@@ -145,4 +145,12 @@ describe("DOM change tracking", () => {
       }
     }
   })
+
+  it("fixes inappropriate target ranges", () => {
+    let wg = tempEditor(doc(p("ab"), 0))
+    let txt = findText(wg, "ab")
+    domIns(wg, txt, "c", 2)
+    ist(wg.state.doc, doc(p("ab"), p("c")), eq)
+    ist(wg.state.selection.head, 6)
+  })
 })

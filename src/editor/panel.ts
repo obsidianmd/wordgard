@@ -116,7 +116,17 @@ const panelPlugin = Wordgard.Plugin.fromClass(class {
   }
 }, plugin => Wordgard.coveredMargins.of(wg => {
   let value = wg.plugin(plugin)
-  return value && {top: value.top.scrollMargin(), bottom: value.bottom.scrollMargin()}
+  if (!value) return null
+  let top: number | undefined, bottom: number | undefined, elt: Element | undefined
+  if (value.top.dom && !value.top.container) {
+    top = value.top.dom.getBoundingClientRect().bottom
+    elt = value.top.dom
+  }
+  if (value.bottom.dom && !value.bottom.container) {
+    bottom = value.bottom.dom.getBoundingClientRect().top
+    elt = value.bottom.dom
+  }
+  return elt ? {top, bottom, elt} : null
 }))
 
 export namespace Panel {
