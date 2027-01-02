@@ -340,8 +340,8 @@ export function deleteBackward(state: GardState, word = false): Transaction.Spec
   }
   let next = sel.head.inText ? sel.head.nodeBefore! : scan.content[--index]
   for (;;) {
-    if (next.isPlot && next.type.isolating) return false
     if (next.isLeaf || state.isAtom(next.type) || !next.content.length) break
+    if (next.isPlot && next.type.isolating) return false
     next = next.content[next.content.length - 1]
     pos--
   }
@@ -404,8 +404,8 @@ export function deleteForward(state: GardState, word = false): Transaction.Spec 
   }
   let next = sel.head.inText ? sel.head.nodeAfter! : scan.content[index]
   for (;;) {
-    if (next.isPlot && next.type.isolating) return false
     if (next.isLeaf || state.isAtom(next.type) || !next.content.length) break
+    if (next.isPlot && next.type.isolating) return false
     next = next.content[0]
     pos++
   }

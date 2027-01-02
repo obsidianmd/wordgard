@@ -75,4 +75,8 @@ describe("tables.correction", () => {
          doc(table(tr(rowspan(3, td("a")), td(), td(), td(), td()),
                    tr(rowspan(2, colspan(3, td("b"))), td()),
                    tr(td("c"))))))
+
+  it("can handle increasing width multiple times for a row", () =>
+    test(doc(table(tr(td("a")), tr(td("b"), td("c"), td("d")))),
+         doc(table(tr(td(), td(), td("a")), tr(td("b"), td("c"), td("d"))))))
 })

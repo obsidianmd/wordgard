@@ -1,7 +1,7 @@
 import {GardState, Transaction} from "wordgard/state"
 import {Wordgard} from "./editor"
 import {logException} from "./util"
-import {windowRect, getScale} from "./dom"
+import {windowRect, getScale, clipMargins} from "./dom"
 import browser from "./browser"
 
 type Measured = {
@@ -249,10 +249,8 @@ const tooltipPlugin = Wordgard.Plugin.fromClass(class {
     }
     let wrapper = this.parent || this.container, wrapperRect = wrapper.getBoundingClientRect()
     let scale = getScale(wrapper, wrapperRect)
-    let visible = this.wg.scrollDOM.getBoundingClientRect(), margins = this.wg.getScrollMargins()
-    let visLeft = visible.left + margins.left, visTop = visible.top + margins.top
     return {
-      visible: new DOMRect(visLeft, visTop, visible.right - margins.right - visLeft, visible.bottom - margins.bottom - visTop),
+      visible: clipMargins(this.wg.scrollDOM.getBoundingClientRect(), this.wg.getCoveredMargins()),
       parent: wrapperRect,
       pos: this.manager.tooltips.map((t, i) => {
         let tv = this.manager.tooltipViews[i]

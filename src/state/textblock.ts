@@ -135,7 +135,7 @@ export class TextblockMap {
   }
 
   /// @internal
-  moveVisually(start: number, side: number, forward: boolean): {pos: number, side: -1 | 1} | null {
+  moveVisually(start: number, side: -1 | 1, forward: boolean): {pos: number, side: -1 | 1} | null {
     // This implementation moves strictly visually, without concern
     // for a traversal visiting every logical position in the string.
     // It will still do so for simple input, but situations like

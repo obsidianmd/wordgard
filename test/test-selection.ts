@@ -238,7 +238,13 @@ describe("GardSelection", () => {
 
     test("is direction-aware", "a واحد اثنين ثلاثة b", [2, 14, 8, 3, 21])
 
+    test("stops at direction boundaries", "oneثلاثtwo", [4, 4, 11])
+
+    test("enters blocks that run against the base direction", ["abc", "אבג דהו", "def"], [4, 10, 6, 18])
+
     test("uses a segmenter", "两只兔子", [2, 3, 5])
+
+    test("can handle whitespace at end of line", ["one  ", "two three"], [4, 11, 17])
   })
 
   describe("skipWord back", () => {
@@ -268,6 +274,10 @@ describe("GardSelection", () => {
 
     test("is direction-aware", "a واحد اثنين ثلاثة b", [20, 7, 13, 19, 1])
 
+    test("enters blocks that run against the base direction", ["abc", "אבג דהו", "def"], [15, 9, 13, 1])
+
     test("uses a segmenter", "两只兔子", [3, 2, 1])
+
+    test("can handle whitespace at beginning of line", ["one two", "  three"], [12, 5, 1])
   })
 })
